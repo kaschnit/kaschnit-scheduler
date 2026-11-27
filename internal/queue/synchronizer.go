@@ -77,7 +77,7 @@ func NewSynchronizer(
 	}
 
 	informerFactory.Start(ctx.Done())
-	informerFactory.WaitForCacheSync(ctx.Done())
+	cache.WaitForCacheSync(ctx.Done(), podInformer.HasSynced)
 
 	resTracker, err := alloc.NewClusterResourceTracker(ctx, informerFactory)
 	if err != nil {

@@ -34,7 +34,7 @@ func NewClusterResourceTracker(
 	}
 
 	informerFactory.Start(ctx.Done())
-	informerFactory.WaitForCacheSync(ctx.Done())
+	cache.WaitForCacheSync(ctx.Done(), nodeInformer.HasSynced)
 
 	return &counter, nil
 }

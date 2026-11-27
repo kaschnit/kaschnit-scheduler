@@ -17,12 +17,8 @@ CLIENT_GEN ?= $(GO) tool k8s.io/code-generator/cmd/client-gen
 LISTER_GEN ?= $(GO) tool k8s.io/code-generator/cmd/lister-gen
 INFORMER_GEN ?= $(GO) tool k8s.io/code-generator/cmd/informer-gen
 HELM ?= $(GO) tool helm.sh/helm/v4/cmd/helm
-SETUP_ENVTEST ?= $(GO) tool sigs.k8s.io/controller-runtime/tools/setup-envtest
 
 MODULE = $(shell $(GO) list -m)
-
-K8S_VERSION = $(shell $(GO) list -m -f '{{ .Version }}' k8s.io/api)
-ENVTEST_K8S_VERSION = $(shell echo $(K8S_VERSION) | sed -E 's/v0\.([0-9]+)\.[0-9]+/1.\1.x/')
 
 # KIND
 KIND_CLUSTER_NAME := "kind-scheduler-test"
@@ -153,9 +149,8 @@ test: generate ## Run unit tests.
 .PHONY: envtest
 envtest: TESTFLAGS := -v -race
 envtest: TESTTARGET := ./...
-envtest: $(LOCALBIN_DIR) generate ## Run envtest tests.
-	KUBEBUILDER_ASSETS="$(shell $(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN_DIR) -p path)" \
-	go test -tags=envtest $(TESTFLAGS) $(TESTTARGET)
+envtest: generate ## Run envtest tests.
+	$(GO) test -tags=envtest $(TESTFLAGS) $(TESTTARGET)
 
 ##@ Build
 
