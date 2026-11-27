@@ -9,8 +9,7 @@ import (
 	"time"
 
 	schedulingclient "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling"
-	"github.com/kaschnit/kaschnit-scheduler/internal/kubesched"
-	"github.com/kaschnit/kaschnit-scheduler/internal/plugin/quotaawarepreempt"
+	"github.com/kaschnit/kaschnit-scheduler/internal/plugins/quotaawarepreempt"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -45,7 +44,7 @@ func StartEnvTest() (*envtest.Environment, error) {
 		return nil, errors.New("failed to locate root directory")
 	}
 
-	rootDir := filepath.Dir(filepath.Dir(filepath.Dir(thisFile)))
+	rootDir := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(thisFile))))
 
 	testEnv := &envtest.Environment{
 		CRDInstallOptions: envtest.CRDInstallOptions{
@@ -291,7 +290,7 @@ func newKubeScheduler(
 }
 
 func newKubeSchedulerConfig() (kubeschedcfgapi.KubeSchedulerConfiguration, error) {
-	return kubesched.ToConfigAPIWithDefaults(kubeschedcfgv1.KubeSchedulerConfiguration{
+	return ToConfigAPIWithDefaults(kubeschedcfgv1.KubeSchedulerConfiguration{
 		APIVersion: kubeschedcfgv1.SchemeGroupVersion.String(),
 		Kind:       "KubeSchedulerConfiguration",
 		Profiles: []kubeschedcfgv1.KubeSchedulerProfile{

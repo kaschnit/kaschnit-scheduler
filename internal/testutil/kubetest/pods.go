@@ -3,7 +3,6 @@ package kubetest
 import (
 	"context"
 
-	"github.com/kaschnit/kaschnit-scheduler/internal/pods"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,17 +22,17 @@ func NewPodManager(corev1Client corev1client.CoreV1Interface, namespace string) 
 	}
 }
 
-func (mgr *PodManager) Create(ctx context.Context, opts ...pods.Option) (*corev1.Pod, error) {
+func (mgr *PodManager) Create(ctx context.Context, opts ...PodOption) (*corev1.Pod, error) {
 	opts = append(
-		[]pods.Option{
-			pods.WithNamespace(mgr.namespace),
-			pods.WithSchedulerName(SchedulerName),
+		[]PodOption{
+			WithPodNamespace(mgr.namespace),
+			WithPodSchedulerName(SchedulerName),
 		},
 		opts...,
 	)
 
 	return mgr.corev1Client.Pods(mgr.namespace).Create(ctx,
-		pods.New(string(uuid.NewUUID()), opts...),
+		NewPod(string(uuid.NewUUID()), opts...),
 		metav1.CreateOptions{})
 }
 
@@ -52,7 +51,7 @@ func (mgr *PodManager) DeleteAll(ctx context.Context) error {
 		}, metav1.ListOptions{})
 }
 
-func WithDummyContainer(requests corev1.ResourceList) pods.Option {
+func WithDummyContainer(requests corev1.ResourceList) PodOption {
 	if requests == nil {
 		requests = corev1.ResourceList{
 			corev1.ResourceCPU:    resource.MustParse("1"),

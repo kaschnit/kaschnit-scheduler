@@ -1,11 +1,11 @@
-package pods
+package kubetest
 
 import (
 	schedulingapi "github.com/kaschnit/kaschnit-scheduler/apis/scheduling"
 	corev1 "k8s.io/api/core/v1"
 )
 
-func New(name string, opts ...Option) *corev1.Pod {
+func NewPod(name string, opts ...PodOption) *corev1.Pod {
 	p := &corev1.Pod{
 		Name: name,
 	}
@@ -17,33 +17,33 @@ func New(name string, opts ...Option) *corev1.Pod {
 	return p
 }
 
-type Option func(*corev1.Pod)
+type PodOption func(*corev1.Pod)
 
-func WithName(name string) Option {
+func WithPodName(name string) PodOption {
 	return func(p *corev1.Pod) {
 		p.Name = name
 	}
 }
 
-func WithNamespace(namespace string) Option {
+func WithPodNamespace(namespace string) PodOption {
 	return func(p *corev1.Pod) {
 		p.Namespace = namespace
 	}
 }
 
-func WithSchedulerName(schedulerName string) Option {
+func WithPodSchedulerName(schedulerName string) PodOption {
 	return func(p *corev1.Pod) {
 		p.Spec.SchedulerName = schedulerName
 	}
 }
 
-func AddContainer(containers ...corev1.Container) Option {
+func AddPodContainer(containers ...corev1.Container) PodOption {
 	return func(p *corev1.Pod) {
 		p.Spec.Containers = append(p.Spec.Containers, containers...)
 	}
 }
 
-func WithQueue(queueName string) Option {
+func WithQueue(queueName string) PodOption {
 	return func(p *corev1.Pod) {
 		if p.Labels == nil {
 			p.Labels = make(map[string]string)
@@ -53,7 +53,7 @@ func WithQueue(queueName string) Option {
 	}
 }
 
-func WithPriorityClass(priorityClassName string) Option {
+func WithPriorityClass(priorityClassName string) PodOption {
 	return func(p *corev1.Pod) {
 		p.Spec.PriorityClassName = priorityClassName
 	}

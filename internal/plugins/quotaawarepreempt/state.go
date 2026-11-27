@@ -1,12 +1,16 @@
 package quotaawarepreempt
 
 import (
-	"github.com/kaschnit/kaschnit-scheduler/internal/kubesched"
+	"errors"
+	"fmt"
+
 	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
 	fwk "k8s.io/kube-scheduler/framework"
 )
 
 const stateKeyQueueSnapshot fwk.StateKey = PluginName + "QueueSnapshot"
+
+var errReadState = errors.New("failed to read from cycleState")
 
 var _ fwk.StateData = (*QueueSnapshotState)(nil)
 
@@ -49,10 +53,26 @@ func NewStateManager(cycleState fwk.CycleState) *StateManager {
 
 // ReadQueueSnapshot reads the queue snapshot from the scheduling cycle state.
 func (mgr *StateManager) ReadQueueSnapshot() (*QueueSnapshotState, error) {
-	return kubesched.ReadState[*QueueSnapshotState](mgr.cycleState, stateKeyQueueSnapshot)
+	return readState[*QueueSnapshotState](mgr.cycleState, stateKeyQueueSnapshot)
 }
 
 // WriteQueueSnapshot writes the queue snapshot to the scheduling cycle state.
 func (mgr *StateManager) WriteQueueSnapshot(data *QueueSnapshotState) {
 	mgr.cycleState.Write(stateKeyQueueSnapshot, data)
+}
+
+func readState[T fwk.StateData](cycleState fwk.CycleState, key fwk.StateKey) (T, error) {
+	rawState, err := cycleState.Read(key)
+	if err != nil {
+		var emptyState T
+		return emptyState, fmt.Errorf("%w: error reading %q: %w", errReadState, key, err)
+	}
+
+	state, ok := rawState.(T)
+	if !ok {
+		var emptyState T
+		return emptyState, fmt.Errorf("%w: failed to convert state %+v to %T", errReadState, rawState, emptyState)
+	}
+
+	return state, nil
 }

@@ -1,4 +1,4 @@
-package kubesched
+package kubetest
 
 import (
 	configv1 "k8s.io/kube-scheduler/config/v1"

@@ -1,4 +1,4 @@
-package pods
+package podutil
 
 import (
 	"github.com/kaschnit/kaschnit-scheduler/apis/scheduling"

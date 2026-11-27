@@ -6,9 +6,8 @@ import (
 	"testing"
 
 	schedulingv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
-	"github.com/kaschnit/kaschnit-scheduler/internal/kassert"
-	"github.com/kaschnit/kaschnit-scheduler/internal/kubetest"
-	"github.com/kaschnit/kaschnit-scheduler/internal/pods"
+	"github.com/kaschnit/kaschnit-scheduler/internal/testutil/kassert"
+	"github.com/kaschnit/kaschnit-scheduler/internal/testutil/kubetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -104,9 +103,9 @@ func TestPlugin(t *testing.T) {
 		})
 		require.NoError(t, err, "Failed to create queues")
 
-		victimOpts := []pods.Option{
-			pods.WithQueue("tenant-a"),
-			pods.WithPriorityClass("low"),
+		victimOpts := []kubetest.PodOption{
+			kubetest.WithQueue("tenant-a"),
+			kubetest.WithPriorityClass("low"),
 			kubetest.WithDummyContainer(nodeAllocatable),
 		}
 		victim, err := tCtx.PodMgr.Create(t.Context(), victimOpts...)
@@ -124,8 +123,8 @@ func TestPlugin(t *testing.T) {
 		require.NoError(t, err, "Failed to get victim pod")
 
 		preemptor, err := tCtx.PodMgr.Create(t.Context(),
-			pods.WithQueue("tenant-a"),
-			pods.WithPriorityClass("high"),
+			kubetest.WithQueue("tenant-a"),
+			kubetest.WithPriorityClass("high"),
 			kubetest.WithDummyContainer(corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("2"),
 				corev1.ResourceMemory: resource.MustParse("1Gi"),
@@ -197,9 +196,9 @@ func TestPlugin(t *testing.T) {
 		})
 		require.NoError(t, err, "Failed to create queues")
 
-		victimOpts := []pods.Option{
-			pods.WithQueue("tenant-a"),
-			pods.WithPriorityClass("low"),
+		victimOpts := []kubetest.PodOption{
+			kubetest.WithQueue("tenant-a"),
+			kubetest.WithPriorityClass("low"),
 			kubetest.WithDummyContainer(corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("3"),
 				corev1.ResourceMemory: resource.MustParse("1Gi"),
@@ -220,8 +219,8 @@ func TestPlugin(t *testing.T) {
 		require.NoError(t, err, "Failed to get victim pod")
 
 		preemptor, err := tCtx.PodMgr.Create(t.Context(),
-			pods.WithQueue("tenant-a"),
-			pods.WithPriorityClass("high"),
+			kubetest.WithQueue("tenant-a"),
+			kubetest.WithPriorityClass("high"),
 			kubetest.WithDummyContainer(corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("2"),
 				corev1.ResourceMemory: resource.MustParse("1Gi"),
@@ -297,8 +296,8 @@ func TestPlugin(t *testing.T) {
 			t.Helper()
 
 			victim, err := tCtx.PodMgr.Create(t.Context(),
-				pods.WithQueue("tenant-a"),
-				pods.WithPriorityClass("low"),
+				kubetest.WithQueue("tenant-a"),
+				kubetest.WithPriorityClass("low"),
 				kubetest.WithDummyContainer(req))
 			require.NoError(t, err)
 
@@ -340,8 +339,8 @@ func TestPlugin(t *testing.T) {
 		assert.Lenf(t, gotVictims.Items, len(victims), "Expected %d pods", len(victims))
 
 		preemptor, err := tCtx.PodMgr.Create(t.Context(),
-			pods.WithQueue("tenant-a"),
-			pods.WithPriorityClass("high"),
+			kubetest.WithQueue("tenant-a"),
+			kubetest.WithPriorityClass("high"),
 			kubetest.WithDummyContainer(corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("3"),
 				corev1.ResourceMemory: resource.MustParse("1Gi"),

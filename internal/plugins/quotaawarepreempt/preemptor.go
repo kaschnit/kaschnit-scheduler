@@ -8,8 +8,7 @@ import (
 
 	configv1 "github.com/kaschnit/kaschnit-scheduler/apis/config/v1"
 	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
-	"github.com/kaschnit/kaschnit-scheduler/internal/pdbeval"
-	"github.com/kaschnit/kaschnit-scheduler/internal/pods"
+	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	corev1helpers "k8s.io/component-helpers/scheduling/corev1"
@@ -125,7 +124,7 @@ func (p *preemptor) PodEligibleToPreemptOthers(
 		victimLogger := logger.V(5).WithValues("victimPod", klog.KObj(victimPod))
 
 		victimLogger.Info("Checking potential victim pod")
-		if !pods.TerminatingByPreemption(victimPod) {
+		if !podutil.TerminatingByPreemption(victimPod) {
 			// Pod is not terminating due to preemption, so it does not exclude eligibility.
 			victimLogger.Info("Potential victim is not terminating due to preemption on nominated node, does not exclude eligibility")
 			continue
@@ -137,7 +136,7 @@ func (p *preemptor) PodEligibleToPreemptOthers(
 			continue
 		}
 
-		if pods.InSameQueue(pod, victimPod) || !wouldBeOverQuota {
+		if podutil.InSameQueue(pod, victimPod) || !wouldBeOverQuota {
 			// In same queue:
 			// 	There is a terminating lower-priority pod in the same queue (sharing quota with preemptor).
 			// 	This may free up both quota and node capacity to schedule the preemptor, so wait for it.
@@ -249,7 +248,7 @@ func (p *preemptor) SelectVictimsOnNode(
 	// We want to try to reprieve the highest-priority pods first, so that we
 	// only select the lowest-priority victims that we can.
 	slices.SortFunc(potentialVictims, func(a, b fwk.PodInfo) int {
-		return pods.CompareImportanceDesc(a.GetPod(), b.GetPod())
+		return podutil.CompareImportanceDesc(a.GetPod(), b.GetPod())
 	})
 
 	// Final victims list, built from reprieval.
@@ -304,7 +303,7 @@ func (p *preemptor) SelectVictimsOnNode(
 	}
 
 	numPDBViolationVictims := 0
-	pdbViolationEval := pdbeval.CheckPodRemovalViolations(potentialVictims, pdbs)
+	pdbViolationEval := CheckPodRemovalViolations(potentialVictims, pdbs)
 
 	logger.Info("Attempting reprieval on PDB-violating potential victims",
 		"numPDBViolatingPotentialVictims", len(pdbViolationEval.ViolatingPods))
@@ -335,7 +334,7 @@ func (p *preemptor) SelectVictimsOnNode(
 
 	// PDB violation eval may cause victims to be out of order.
 	// Ensure victims are kept in order from highest priority to lowest priority.
-	slices.SortFunc(victims, pods.CompareImportanceDesc)
+	slices.SortFunc(victims, podutil.CompareImportanceDesc)
 
 	logger.Info("Finished selecting victims on node",
 		"numVictims", len(victims),

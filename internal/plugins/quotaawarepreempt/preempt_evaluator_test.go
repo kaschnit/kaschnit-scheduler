@@ -8,7 +8,7 @@ import (
 	"github.com/kaschnit/kaschnit-scheduler/apis/scheduling"
 	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
 	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
-	"github.com/kaschnit/kaschnit-scheduler/internal/plugin/quotaawarepreempt"
+	"github.com/kaschnit/kaschnit-scheduler/internal/plugins/quotaawarepreempt"
 	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

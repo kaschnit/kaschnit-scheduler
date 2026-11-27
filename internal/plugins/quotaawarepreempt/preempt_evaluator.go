@@ -2,7 +2,7 @@ package quotaawarepreempt
 
 import (
 	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
-	"github.com/kaschnit/kaschnit-scheduler/internal/pods"
+	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
 	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -24,7 +24,7 @@ func NewPreemptEvaluator(queueMgr *queue.Manager, preemptor *corev1.Pod) Preempt
 
 	podPrio := corev1helpers.PodPriority(preemptor)
 
-	if queueName := pods.GetQueueName(preemptor); queueName != "" {
+	if queueName := podutil.GetQueueName(preemptor); queueName != "" {
 		if queueMgr == nil {
 			return noopPreemptEvaluator{}
 		}
@@ -77,7 +77,7 @@ type queuePreemptEvaluator struct {
 // CanPodPreemptOthers returns whether the pod is allowed to preempt other pods.
 // This is based only on the configuration of the pod and its queue, not other queues or pods.
 func (qp queuePreemptEvaluator) CanPodPreemptOthers() bool {
-	if !pods.PolicyAllowsPreemption(qp.pod) {
+	if !podutil.PolicyAllowsPreemption(qp.pod) {
 		return false
 	}
 
@@ -156,7 +156,7 @@ type vanillaPreemptEvaluator struct {
 }
 
 func (vp vanillaPreemptEvaluator) CanPodPreemptOthers() bool {
-	return pods.PolicyAllowsPreemption(vp.pod)
+	return podutil.PolicyAllowsPreemption(vp.pod)
 }
 
 func (vp vanillaPreemptEvaluator) CanPreemptPod(victim *corev1.Pod) bool {
@@ -174,7 +174,7 @@ func (vp vanillaPreemptEvaluator) CanPreemptPod(victim *corev1.Pod) bool {
 		return false
 	}
 
-	if pods.GetQueueName(victim) != "" {
+	if podutil.GetQueueName(victim) != "" {
 		// Not a victim for vanilla preemption path if it belongs to a queue.
 		return false
 	}

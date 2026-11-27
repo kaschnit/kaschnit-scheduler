@@ -1,6 +1,6 @@
 //go:build unit
 
-package pods
+package podutil
 
 import (
 	"slices"

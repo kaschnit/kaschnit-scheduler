@@ -7,7 +7,7 @@ import (
 	"maps"
 	"sync"
 
-	"github.com/kaschnit/kaschnit-scheduler/internal/pods"
+	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
 
 	corev1 "k8s.io/api/core/v1"
 )
@@ -35,7 +35,7 @@ func NewManager() *Manager {
 // Get gets the quota related to the pod, based on the pod's queue.
 // If the pod is nil or has no queue, returns nil.
 func (qm *Manager) Get(pod *corev1.Pod) *Queue {
-	name := pods.GetQueueName(pod)
+	name := podutil.GetQueueName(pod)
 	if name == "" {
 		// Ignore pod if it has no queue, it will not be tracked.
 		return nil
@@ -101,7 +101,7 @@ func (qm *Manager) QueueIter() iter.Seq[*Queue] {
 
 // AddPodIfNotPresent adds the pod to the quota if the pod has a quota.
 func (qm *Manager) AddPodIfNotPresent(pod *corev1.Pod) error {
-	queueName := pods.GetQueueName(pod)
+	queueName := podutil.GetQueueName(pod)
 	if queueName == "" {
 		// Ignore pod if it has no queue, it will not be tracked.
 		return nil
@@ -119,7 +119,7 @@ func (qm *Manager) AddPodIfNotPresent(pod *corev1.Pod) error {
 
 // DeletePodIfPresent removes the pod to the quota if the pod has a quota.
 func (qm *Manager) DeletePodIfPresent(pod *corev1.Pod) error {
-	queueName := pods.GetQueueName(pod)
+	queueName := podutil.GetQueueName(pod)
 	if queueName == "" {
 		// Ignore pod if it has no queue, it will not be tracked.
 		return nil
