@@ -2,49 +2,49 @@ package kubetest
 
 import (
 	"context"
+	"testing"
 
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/uuid"
-	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
-type PodManager struct {
-	namespace    string
-	corev1Client corev1client.CoreV1Interface
-}
+// CreatePod creates a pod in the harness namespace configured for the test scheduler.
+func (h *Harness) CreatePod(t *testing.T, opts ...PodOption) *corev1.Pod {
+	t.Helper()
 
-func NewPodManager(corev1Client corev1client.CoreV1Interface, namespace string) *PodManager {
-	return &PodManager{
-		namespace:    namespace,
-		corev1Client: corev1Client,
-	}
-}
-
-func (mgr *PodManager) Create(ctx context.Context, opts ...PodOption) (*corev1.Pod, error) {
 	opts = append(
 		[]PodOption{
-			WithPodNamespace(mgr.namespace),
+			WithPodNamespace(h.Namespace),
 			WithPodSchedulerName(SchedulerName),
 		},
 		opts...,
 	)
 
-	return mgr.corev1Client.Pods(mgr.namespace).Create(ctx,
+	pod, err := h.k8sClient.CoreV1().Pods(h.Namespace).Create(
+		t.Context(),
 		NewPod(string(uuid.NewUUID()), opts...),
-		metav1.CreateOptions{})
+		metav1.CreateOptions{},
+	)
+	require.NoError(t, err, "failed to create pod")
+
+	return pod
 }
 
-func (mgr *PodManager) Get(ctx context.Context, name string, opts metav1.GetOptions) (*corev1.Pod, error) {
-	return mgr.corev1Client.Pods(mgr.namespace).Get(ctx, name, opts)
-}
-func (mgr *PodManager) List(ctx context.Context, opts metav1.ListOptions) (*corev1.PodList, error) {
-	return mgr.corev1Client.Pods(mgr.namespace).List(ctx, opts)
+// GetPod fetches a pod by name from the harness namespace.
+func (h *Harness) GetPod(ctx context.Context, name string) (*corev1.Pod, error) {
+	return h.k8sClient.CoreV1().Pods(h.Namespace).Get(ctx, name, metav1.GetOptions{})
 }
 
-func (mgr *PodManager) DeleteAll(ctx context.Context) error {
-	return mgr.corev1Client.Pods(mgr.namespace).DeleteCollection(ctx,
+// ListPods lists all pods in the harness namespace.
+func (h *Harness) ListPods(ctx context.Context) (*corev1.PodList, error) {
+	return h.k8sClient.CoreV1().Pods(h.Namespace).List(ctx, metav1.ListOptions{})
+}
+
+func (h *Harness) deleteAllPods(ctx context.Context) error {
+	return h.k8sClient.CoreV1().Pods(h.Namespace).DeleteCollection(ctx,
 		metav1.DeleteOptions{
 			GracePeriodSeconds: new(int64(0)),
 			PropagationPolicy:  new(metav1.DeletePropagationBackground),

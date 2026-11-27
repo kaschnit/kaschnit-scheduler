@@ -104,7 +104,7 @@ k8s-informer-gen: controller-gen-objects k8s-client-gen k8s-lister-gen
         ./apis/scheduling/v1
 
 .PHONY: check
-check: generate go-tidy-check go-fix-check lint test envtest # Run all automated checks.
+check: generate go-tidy-check go-fix-check lint test test-e2e # Run all automated checks.
 
 .PHONY: fix
 fix: generate go-tidy go-fix lint-fix # Run all automated fixes.
@@ -146,11 +146,11 @@ test: TESTTARGET := ./...
 test: generate ## Run unit tests.
 	$(GO) test -tags=unit $(TESTFLAGS) $(TESTTARGET)
 
-.PHONY: envtest
-envtest: TESTFLAGS := -v -race
-envtest: TESTTARGET := ./...
-envtest: generate ## Run envtest tests.
-	$(GO) test -tags=envtest $(TESTFLAGS) $(TESTTARGET)
+.PHONY: test-e2e
+test-e2e: TESTFLAGS := -v -race
+test-e2e: TESTTARGET := ./...
+test-e2e: generate ## Run e2e tests.
+	$(GO) test -tags=e2e $(TESTFLAGS) $(TESTTARGET)
 
 ##@ Build
 

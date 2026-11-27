@@ -3,16 +3,16 @@ package kubetest
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
+	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
-	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/klog/v2"
 )
 
@@ -28,52 +28,48 @@ func NewKWOKNode(name string) *corev1.Node {
 	}
 }
 
-type KWOKNodeManager struct {
-	nodeClient corev1client.NodeInterface
-}
+// CreateNodes creates count fake KWOK nodes and waits until all of them are Ready.
+func (h *Harness) CreateNodes(t *testing.T, count int) []*corev1.Node {
+	t.Helper()
 
-func NewKWOKNodeManager(nodeClient corev1client.NodeInterface) *KWOKNodeManager {
-	return &KWOKNodeManager{
-		nodeClient: nodeClient,
-	}
-}
-
-func (mgr *KWOKNodeManager) CreateNodes(ctx context.Context, count int) ([]*corev1.Node, error) {
-	var errs error
+	ctx := t.Context()
+	nodeClient := h.k8sClient.CoreV1().Nodes()
 	nodes := make([]*corev1.Node, 0, count)
 
 	for i := range count {
-		nodeToCreate := NewKWOKNode(fmt.Sprintf("worker-%d", i))
-
-		createdNode, err := mgr.nodeClient.Create(ctx, nodeToCreate, metav1.CreateOptions{})
-		if err != nil {
-			errs = errors.Join(errs, err)
-		} else {
-			nodes = append(nodes, createdNode)
-		}
+		created, err := nodeClient.Create(ctx, NewKWOKNode(fmt.Sprintf("worker-%d", i)), metav1.CreateOptions{})
+		require.NoError(t, err, "failed to create KWOK node")
+		nodes = append(nodes, created)
 	}
 
-	return nodes, errs
+	err := h.waitForNodesReady(ctx)
+	require.NoError(t, err, "KWOK nodes did not become ready")
+
+	return nodes
 }
 
-type WaitForNodesReadyOpts struct {
-	PollInterval time.Duration
-	Timeout      time.Duration
+// GetNodeAllocatable returns each KWOK node's allocatable resources keyed by node name.
+func (h *Harness) GetNodeAllocatable(t *testing.T) map[string]corev1.ResourceList {
+	t.Helper()
+
+	nodeList, err := h.k8sClient.CoreV1().Nodes().List(t.Context(), metav1.ListOptions{LabelSelector: "type=kwok"})
+	require.NoError(t, err, "failed to list KWOK nodes")
+
+	result := make(map[string]corev1.ResourceList, len(nodeList.Items))
+	for _, node := range nodeList.Items {
+		result[node.Name] = node.Status.Allocatable
+	}
+
+	return result
 }
 
-func (mgr *KWOKNodeManager) WaitForNodesReady(ctx context.Context, opts WaitForNodesReadyOpts) error {
+func (h *Harness) waitForNodesReady(ctx context.Context) error {
 	logger := klog.FromContext(ctx)
+	nodeClient := h.k8sClient.CoreV1().Nodes()
 
-	if opts.PollInterval == 0 {
-		opts.PollInterval = 500 * time.Millisecond
-	}
-	if opts.Timeout == 0 {
-		opts.Timeout = 10 * time.Second
-	}
-
-	return wait.PollUntilContextTimeout(ctx, opts.PollInterval, opts.Timeout, true,
-		func(ctx context.Context) (done bool, err error) {
-			nodes, err := mgr.nodeClient.List(ctx, metav1.ListOptions{LabelSelector: "type=kwok"})
+	return wait.PollUntilContextTimeout(ctx, 250*time.Millisecond, 15*time.Second, true,
+		func(ctx context.Context) (bool, error) {
+			nodes, err := nodeClient.List(ctx, metav1.ListOptions{LabelSelector: "type=kwok"})
 			if err != nil {
 				return false, err
 			}
@@ -87,7 +83,6 @@ func (mgr *KWOKNodeManager) WaitForNodesReady(ctx context.Context, opts WaitForN
 								return tnt.Key == "node.kubernetes.io/not-ready"
 							})
 
-						// Remove not-ready taint if it was present.
 						if len(updatedTaints) < len(node.Spec.Taints) {
 							patch, err := json.Marshal(map[string]any{
 								"spec": map[string]any{
@@ -98,14 +93,13 @@ func (mgr *KWOKNodeManager) WaitForNodesReady(ctx context.Context, opts WaitForN
 								return false, err
 							}
 
-							_, err = mgr.nodeClient.Patch(
+							if _, err := nodeClient.Patch(
 								ctx,
 								node.Name,
 								types.MergePatchType,
 								patch,
 								metav1.PatchOptions{},
-							)
-							if err != nil {
+							); err != nil {
 								return false, err
 							}
 						}
@@ -124,68 +118,22 @@ func (mgr *KWOKNodeManager) WaitForNodesReady(ctx context.Context, opts WaitForN
 		})
 }
 
-func (mgr *KWOKNodeManager) CreateAndWaitForReady(
-	ctx context.Context,
-	count int,
-	opts WaitForNodesReadyOpts,
-) ([]*corev1.Node, error) {
-	nodes, err := mgr.CreateNodes(ctx, count)
-	if err != nil {
-		return nodes, err
-	}
+func (h *Harness) deleteAllNodesWait(ctx context.Context) error {
+	nodeClient := h.k8sClient.CoreV1().Nodes()
 
-	if err := mgr.WaitForNodesReady(ctx, opts); err != nil {
-		return nodes, err
-	}
-
-	return nodes, nil
-}
-
-func (mgr *KWOKNodeManager) GetAllocatableByNode(
-	ctx context.Context,
-) (map[string]corev1.ResourceList, error) {
-	nodeList, err := mgr.nodeClient.List(ctx, metav1.ListOptions{LabelSelector: "type=kwok"})
-	if err != nil {
-		return nil, err
-	}
-
-	result := make(map[string]corev1.ResourceList, len(nodeList.Items))
-	for _, node := range nodeList.Items {
-		result[node.Name] = node.Status.Allocatable
-	}
-
-	return result, nil
-}
-
-func (mgr *KWOKNodeManager) DeleteAll(ctx context.Context) error {
-	return mgr.nodeClient.DeleteCollection(ctx,
+	if err := nodeClient.DeleteCollection(ctx,
 		metav1.DeleteOptions{
 			GracePeriodSeconds: new(int64(0)),
 			PropagationPolicy:  new(metav1.DeletePropagationBackground),
 		},
-		metav1.ListOptions{LabelSelector: "type=kwok"})
-}
-
-type WaitForNodesDeleteOpts struct {
-	PollInterval time.Duration
-	Timeout      time.Duration
-}
-
-func (mgr *KWOKNodeManager) DeleteAllWait(ctx context.Context, opts WaitForNodesDeleteOpts) error {
-	if opts.PollInterval == 0 {
-		opts.PollInterval = 250 * time.Millisecond
-	}
-	if opts.Timeout == 0 {
-		opts.Timeout = 30 * time.Second
-	}
-
-	if err := mgr.DeleteAll(ctx); err != nil {
+		metav1.ListOptions{LabelSelector: "type=kwok"},
+	); err != nil {
 		return err
 	}
 
-	return wait.PollUntilContextTimeout(ctx, opts.PollInterval, opts.Timeout, true,
-		func(ctx context.Context) (done bool, err error) {
-			nodeList, err := mgr.nodeClient.List(ctx, metav1.ListOptions{LabelSelector: "type=kwok"})
+	return wait.PollUntilContextTimeout(ctx, 250*time.Millisecond, 30*time.Second, true,
+		func(ctx context.Context) (bool, error) {
+			nodeList, err := nodeClient.List(ctx, metav1.ListOptions{LabelSelector: "type=kwok"})
 			if err != nil {
 				return false, err
 			}

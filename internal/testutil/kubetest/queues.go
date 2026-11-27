@@ -2,41 +2,26 @@ package kubetest
 
 import (
 	"context"
+	"testing"
 
 	schedulingv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
-	schedulingv1client "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling/typed/scheduling/v1"
+	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-type QueueManager struct {
-	queueClient schedulingv1client.QueueInterface
-}
+// CreateQueues creates the given Queue resources in the cluster.
+func (h *Harness) CreateQueues(t *testing.T, queues ...*schedulingv1.Queue) {
+	t.Helper()
 
-func NewQueueManager(queueClient schedulingv1client.QueueInterface) *QueueManager {
-	return &QueueManager{
-		queueClient: queueClient,
+	qClient := h.schedulingClient.SchedulingV1().Queues()
+	for _, q := range queues {
+		_, err := qClient.Create(t.Context(), q, metav1.CreateOptions{})
+		require.NoError(t, err, "failed to create queue %s", q.Name)
 	}
 }
 
-func (mgr *QueueManager) Create(
-	ctx context.Context,
-	queues ...*schedulingv1.Queue,
-) ([]*schedulingv1.Queue, error) {
-	createdQs := make([]*schedulingv1.Queue, 0, len(queues))
-	for _, pc := range queues {
-		createdQ, err := mgr.queueClient.Create(ctx, pc, metav1.CreateOptions{})
-		if err != nil {
-			return createdQs, err
-		}
-
-		createdQs = append(createdQs, createdQ)
-	}
-
-	return createdQs, nil
-}
-
-func (mgr *QueueManager) DeleteAll(ctx context.Context) error {
-	return mgr.queueClient.DeleteCollection(ctx,
+func (h *Harness) deleteAllQueues(ctx context.Context) error {
+	return h.schedulingClient.SchedulingV1().Queues().DeleteCollection(ctx,
 		metav1.DeleteOptions{
 			GracePeriodSeconds: new(int64(0)),
 			PropagationPolicy:  new(metav1.DeletePropagationBackground),

@@ -35,14 +35,11 @@ const SchedulerName = "kaschnit-scheduler"
 // Harness manages an isolated test namespace, an in-process kube-scheduler instance,
 // and resource helpers for a single test case against a shared [Cluster].
 type Harness struct {
-	Namespace       string
-	Scheduler       *scheduler.Scheduler
-	Pods            *PodManager
-	Nodes           *KWOKNodeManager
-	PriorityClasses *PriorityClassManager
-	Queues          *QueueManager
+	Namespace string
+	Scheduler *scheduler.Scheduler
 
 	k8sClient          *kubernetes.Clientset
+	schedulingClient   *schedulingclient.Clientset
 	informerFactory    informers.SharedInformerFactory
 	dynInformerFactory dynamicinformer.DynamicSharedInformerFactory
 }
@@ -83,11 +80,8 @@ func NewHarness(t *testing.T, cluster *Cluster) *Harness {
 	h := &Harness{
 		Namespace:          nsName,
 		Scheduler:          kubeScheduler,
-		Pods:               NewPodManager(k8sClient.CoreV1(), nsName),
-		Nodes:              NewKWOKNodeManager(k8sClient.CoreV1().Nodes()),
-		PriorityClasses:    NewPCManager(k8sClient.SchedulingV1().PriorityClasses()),
-		Queues:             NewQueueManager(schedulingClient.SchedulingV1().Queues()),
 		k8sClient:          k8sClient,
+		schedulingClient:   schedulingClient,
 		informerFactory:    infFactory,
 		dynInformerFactory: dynInfFactory,
 	}
@@ -118,10 +112,10 @@ func (h *Harness) ScheduleOne(t *testing.T) {
 
 func (h *Harness) cleanUp(ctx context.Context) error {
 	return errors.Join(
-		h.Pods.DeleteAll(ctx),
-		h.Queues.DeleteAll(ctx),
-		h.PriorityClasses.DeleteAll(ctx),
-		h.Nodes.DeleteAllWait(ctx, WaitForNodesDeleteOpts{}),
+		h.deleteAllPods(ctx),
+		h.deleteAllQueues(ctx),
+		h.deleteAllPriorityClasses(ctx),
+		h.deleteAllNodesWait(ctx),
 		h.k8sClient.CoreV1().Namespaces().Delete(ctx, h.Namespace, metav1.DeleteOptions{
 			GracePeriodSeconds: new(int64(0)),
 			PropagationPolicy:  new(metav1.DeletePropagationBackground),

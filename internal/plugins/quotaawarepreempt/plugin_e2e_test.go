@@ -1,4 +1,4 @@
-//go:build envtest
+//go:build e2e
 
 package quotaawarepreempt_test
 
@@ -41,16 +41,13 @@ func TestPlugin(t *testing.T) {
 	t.Run("Preempt one in same queue for capacity", func(t *testing.T) {
 		h := kubetest.NewHarness(t, cluster)
 
-		_, err := h.PriorityClasses.Create(t.Context(),
+		h.CreatePriorityClasses(t,
 			kubetest.NewPC("high", 1000, true),
 			kubetest.NewPC("low", -1000, true))
-		require.NoError(t, err, "Failed to create priority classes")
 
-		_, err = h.Nodes.CreateAndWaitForReady(t.Context(), 1, kubetest.WaitForNodesReadyOpts{})
-		require.NoError(t, err, "Failed to create nodes and wait for ready")
+		h.CreateNodes(t, 1)
 
-		allocatableByNode, err := h.Nodes.GetAllocatableByNode(t.Context())
-		require.NoError(t, err, "Failed to get node allocatable resource")
+		allocatableByNode := h.GetNodeAllocatable(t)
 		require.Len(t, allocatableByNode, 1, "Expected exactly 1 node")
 
 		var nodeAllocatable corev1.ResourceList
@@ -62,7 +59,7 @@ func TestPlugin(t *testing.T) {
 			break
 		}
 
-		_, err = h.Queues.Create(t.Context(), &schedulingv1.Queue{
+		h.CreateQueues(t, &schedulingv1.Queue{
 			ObjectMeta: metav1.ObjectMeta{Name: "tenant-a"},
 			Spec: schedulingv1.QueueSpec{
 				Quota: schedulingv1.QuotaSpec{
@@ -91,67 +88,63 @@ func TestPlugin(t *testing.T) {
 				},
 			},
 		})
-		require.NoError(t, err, "Failed to create queues")
 
 		victimOpts := []kubetest.PodOption{
 			kubetest.WithQueue("tenant-a"),
 			kubetest.WithPriorityClass("low"),
 			kubetest.WithDummyContainer(nodeAllocatable),
 		}
-		victim, err := h.Pods.Create(t.Context(), victimOpts...)
-		require.NoError(t, err)
+		victim := h.CreatePod(t, victimOpts...)
 
 		// Schedule victim pod
 		h.ScheduleOne(t)
 		kassert.Eventually(t, func(c *assert.CollectT) {
-			gotVictim, err := h.Pods.Get(t.Context(), victim.Name, metav1.GetOptions{})
+			gotVictim, err := h.GetPod(t.Context(), victim.Name)
 			require.NoError(c, err, "Failed to get victim pod")
 			kassert.PodRunning(c, gotVictim)
 		})
 
-		gotVictim, err := h.Pods.Get(t.Context(), victim.Name, metav1.GetOptions{})
+		gotVictim, err := h.GetPod(t.Context(), victim.Name)
 		require.NoError(t, err, "Failed to get victim pod")
 
-		preemptor, err := h.Pods.Create(t.Context(),
+		preemptor := h.CreatePod(t,
 			kubetest.WithQueue("tenant-a"),
 			kubetest.WithPriorityClass("high"),
 			kubetest.WithDummyContainer(corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("2"),
 				corev1.ResourceMemory: resource.MustParse("1Gi"),
 			}))
-		require.NoError(t, err)
 
 		// Perform preemption, resulting in nominated node for preemptor pod
 		h.ScheduleOne(t)
 		kassert.Eventually(t, func(c *assert.CollectT) {
-			gotPreemptor, err := h.Pods.Get(t.Context(), preemptor.Name, metav1.GetOptions{})
+			gotPreemptor, err := h.GetPod(t.Context(), preemptor.Name)
 			require.NoError(c, err, "Failed to get preemptor pod")
 
 			// Preemptor pod nominated
 			kassert.PodNominatedForNode(c, gotPreemptor, gotVictim.Spec.NodeName)
 
 			// Victim pod deleted
-			_, err = h.Pods.Get(t.Context(), victim.Name, metav1.GetOptions{})
+			_, err = h.GetPod(t.Context(), victim.Name)
 			kassert.IsErrNotFound(c, err, "Victim pod should be deleted")
 		})
 
 		// Perform scheduling for nominated node
 		h.ScheduleOne(t)
 		kassert.Eventually(t, func(c *assert.CollectT) {
-			gotPreemptor, err := h.Pods.Get(t.Context(), preemptor.Name, metav1.GetOptions{})
+			gotPreemptor, err := h.GetPod(t.Context(), preemptor.Name)
 			require.NoError(c, err, "Failed to get preemptor pod")
 			kassert.PodRunningOnNode(c, gotPreemptor, gotVictim.Spec.NodeName)
 		})
 
 		// Create victim again
-		victim, err = h.Pods.Create(t.Context(), victimOpts...)
-		require.NoError(t, err)
+		victim = h.CreatePod(t, victimOpts...)
 
 		// It should be unschedulable
 		h.ScheduleOne(t)
 		kassert.Eventually(t, func(c *assert.CollectT) {
-			gotVictim, err = h.Pods.Get(t.Context(), victim.Name, metav1.GetOptions{})
-			require.NoError(t, err, "Failed to get victim pod")
+			gotVictim, err := h.GetPod(t.Context(), victim.Name)
+			require.NoError(c, err, "Failed to get victim pod")
 			kassert.PodUnschedulable(c, gotVictim)
 		})
 	})
@@ -159,15 +152,13 @@ func TestPlugin(t *testing.T) {
 	t.Run("Preempt one in same queue for quota", func(t *testing.T) {
 		h := kubetest.NewHarness(t, cluster)
 
-		_, err := h.PriorityClasses.Create(t.Context(),
+		h.CreatePriorityClasses(t,
 			kubetest.NewPC("high", 1000, true),
 			kubetest.NewPC("low", -1000, true))
-		require.NoError(t, err, "Failed to create priority classes")
 
-		_, err = h.Nodes.CreateAndWaitForReady(t.Context(), 10, kubetest.WaitForNodesReadyOpts{})
-		require.NoError(t, err, "Failed to create nodes and wait for ready")
+		h.CreateNodes(t, 10)
 
-		_, err = h.Queues.Create(t.Context(), &schedulingv1.Queue{
+		h.CreateQueues(t, &schedulingv1.Queue{
 			ObjectMeta: metav1.ObjectMeta{Name: "tenant-a"},
 			Spec: schedulingv1.QueueSpec{
 				Quota: schedulingv1.QuotaSpec{
@@ -182,7 +173,6 @@ func TestPlugin(t *testing.T) {
 				},
 			},
 		})
-		require.NoError(t, err, "Failed to create queues")
 
 		victimOpts := []kubetest.PodOption{
 			kubetest.WithQueue("tenant-a"),
@@ -192,59 +182,56 @@ func TestPlugin(t *testing.T) {
 				corev1.ResourceMemory: resource.MustParse("1Gi"),
 			}),
 		}
-		victim, err := h.Pods.Create(t.Context(), victimOpts...)
-		require.NoError(t, err)
+		victim := h.CreatePod(t, victimOpts...)
 
 		// Schedule victim pod
 		h.ScheduleOne(t)
 		kassert.Eventually(t, func(c *assert.CollectT) {
-			gotVictim, err := h.Pods.Get(t.Context(), victim.Name, metav1.GetOptions{})
+			gotVictim, err := h.GetPod(t.Context(), victim.Name)
 			require.NoError(c, err, "Failed to get victim pod")
 			kassert.PodRunning(c, gotVictim)
 		})
 
-		gotVictim, err := h.Pods.Get(t.Context(), victim.Name, metav1.GetOptions{})
+		gotVictim, err := h.GetPod(t.Context(), victim.Name)
 		require.NoError(t, err, "Failed to get victim pod")
 
-		preemptor, err := h.Pods.Create(t.Context(),
+		preemptor := h.CreatePod(t,
 			kubetest.WithQueue("tenant-a"),
 			kubetest.WithPriorityClass("high"),
 			kubetest.WithDummyContainer(corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("2"),
 				corev1.ResourceMemory: resource.MustParse("1Gi"),
 			}))
-		require.NoError(t, err)
 
 		// Perform preemption, resulting in nominated node for preemptor pod
 		h.ScheduleOne(t)
 		kassert.Eventually(t, func(c *assert.CollectT) {
-			gotPreemptor, err := h.Pods.Get(t.Context(), preemptor.Name, metav1.GetOptions{})
+			gotPreemptor, err := h.GetPod(t.Context(), preemptor.Name)
 			require.NoError(c, err, "Failed to get preemptor pod")
 
 			// Preemptor pod nominated
 			kassert.PodNominatedForNode(c, gotPreemptor, gotVictim.Spec.NodeName)
 
 			// Victim pod deleted
-			_, err = h.Pods.Get(t.Context(), victim.Name, metav1.GetOptions{})
+			_, err = h.GetPod(t.Context(), victim.Name)
 			kassert.IsErrNotFound(c, err, "Victim pod should be deleted")
 		})
 
 		// Perform scheduling for nominated node
 		h.ScheduleOne(t)
 		kassert.Eventually(t, func(c *assert.CollectT) {
-			gotPreemptor, err := h.Pods.Get(t.Context(), preemptor.Name, metav1.GetOptions{})
+			gotPreemptor, err := h.GetPod(t.Context(), preemptor.Name)
 			require.NoError(c, err, "Failed to get preemptor pod")
 			kassert.PodRunningOnNode(c, gotPreemptor, gotVictim.Spec.NodeName)
 		})
 
 		// Create victim again
-		victim, err = h.Pods.Create(t.Context(), victimOpts...)
-		require.NoError(t, err)
+		victim = h.CreatePod(t, victimOpts...)
 
 		// It should be unschedulable
 		h.ScheduleOne(t)
 		kassert.Eventually(t, func(c *assert.CollectT) {
-			gotVictim, err := h.Pods.Get(t.Context(), victim.Name, metav1.GetOptions{})
+			gotVictim, err := h.GetPod(t.Context(), victim.Name)
 			require.NoError(t, err, "Failed to get victim pod")
 			kassert.PodUnschedulable(c, gotVictim)
 		})
@@ -253,15 +240,13 @@ func TestPlugin(t *testing.T) {
 	t.Run("Preempt multiple in same queue for quota", func(t *testing.T) {
 		h := kubetest.NewHarness(t, cluster)
 
-		_, err := h.PriorityClasses.Create(t.Context(),
+		h.CreatePriorityClasses(t,
 			kubetest.NewPC("high", 1000, true),
 			kubetest.NewPC("low", -1000, true))
-		require.NoError(t, err, "Failed to create priority classes")
 
-		_, err = h.Nodes.CreateAndWaitForReady(t.Context(), 1, kubetest.WaitForNodesReadyOpts{})
-		require.NoError(t, err, "Failed to create nodes and wait for ready")
+		h.CreateNodes(t, 1)
 
-		_, err = h.Queues.Create(t.Context(), &schedulingv1.Queue{
+		h.CreateQueues(t, &schedulingv1.Queue{
 			ObjectMeta: metav1.ObjectMeta{Name: "tenant-a"},
 			Spec: schedulingv1.QueueSpec{
 				Quota: schedulingv1.QuotaSpec{
@@ -276,22 +261,18 @@ func TestPlugin(t *testing.T) {
 				},
 			},
 		})
-		require.NoError(t, err, "Failed to create queues")
 
 		createVictim := func(req corev1.ResourceList) *corev1.Pod {
 			t.Helper()
 
-			victim, err := h.Pods.Create(t.Context(),
+			return h.CreatePod(t,
 				kubetest.WithQueue("tenant-a"),
 				kubetest.WithPriorityClass("low"),
 				kubetest.WithDummyContainer(req))
-			require.NoError(t, err)
-
-			return victim
 		}
 
 		// Combined the three victims take up entire quota.
-		victims := [3]*corev1.Pod{
+		victims := []*corev1.Pod{
 			createVictim(corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("2"),
 				corev1.ResourceMemory: resource.MustParse("1Gi"),
@@ -311,32 +292,30 @@ func TestPlugin(t *testing.T) {
 		h.ScheduleOne(t)
 		h.ScheduleOne(t)
 		kassert.Eventually(t, func(c *assert.CollectT) {
-			gotVictims, err := h.Pods.List(t.Context(), metav1.ListOptions{})
+			gotVictims, err := h.ListPods(t.Context())
 			require.NoError(c, err, "Failed to list pods")
 			assert.Lenf(t, gotVictims.Items, len(victims), "Expected %d pods", len(victims))
 			for _, gotVictim := range gotVictims.Items {
-				require.NoError(c, err, "Failed to get pod")
 				kassert.PodRunning(c, &gotVictim)
 			}
 		})
 
-		gotVictims, err := h.Pods.List(t.Context(), metav1.ListOptions{})
+		gotVictims, err := h.ListPods(t.Context())
 		require.NoError(t, err, "Failed to list pods")
 		assert.Lenf(t, gotVictims.Items, len(victims), "Expected %d pods", len(victims))
 
-		preemptor, err := h.Pods.Create(t.Context(),
+		preemptor := h.CreatePod(t,
 			kubetest.WithQueue("tenant-a"),
 			kubetest.WithPriorityClass("high"),
 			kubetest.WithDummyContainer(corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("3"),
 				corev1.ResourceMemory: resource.MustParse("1Gi"),
 			}))
-		require.NoError(t, err)
 
 		// Perform preemption, resulting in nominated node for preemptor pod
 		h.ScheduleOne(t)
 		kassert.Eventually(t, func(c *assert.CollectT) {
-			gotPreemptor, err := h.Pods.Get(t.Context(), preemptor.Name, metav1.GetOptions{})
+			gotPreemptor, err := h.GetPod(t.Context(), preemptor.Name)
 			require.NoError(c, err, "Failed to get preemptor pod")
 
 			// Preemptor pod nominated for one of the victims' nodes.
@@ -347,7 +326,7 @@ func TestPlugin(t *testing.T) {
 			// Exactly two victim pods had to be chosen to make room for preemptor.
 			// It's not important which two, choice is arbitrary.
 			// That leaves 1 preemptor pod and 1 victim pod.
-			remainingPods, err := h.Pods.List(t.Context(), metav1.ListOptions{})
+			remainingPods, err := h.ListPods(t.Context())
 			require.NoError(c, err, "Failed to list pods")
 			assert.Len(c, remainingPods.Items, 2)
 			kassert.PodInPodListByUID(c, gotPreemptor, remainingPods)
@@ -356,14 +335,14 @@ func TestPlugin(t *testing.T) {
 		// Perform scheduling for nominated node
 		h.ScheduleOne(t)
 		kassert.Eventually(t, func(c *assert.CollectT) {
-			gotPreemptor, err := h.Pods.Get(t.Context(), preemptor.Name, metav1.GetOptions{})
+			gotPreemptor, err := h.GetPod(t.Context(), preemptor.Name)
 			require.NoError(c, err, "Failed to get preemptor pod")
 			kassert.PodRunningOnNode(c, gotPreemptor, gotVictims.Items[0].Spec.NodeName)
 		})
 
 		// Ensure two remaining pods, one preemptor and one victim.
 		// Both now running.
-		remainingPods, err := h.Pods.List(t.Context(), metav1.ListOptions{})
+		remainingPods, err := h.ListPods(t.Context())
 		require.NoError(t, err, "Failed to list pods")
 		assert.Len(t, remainingPods.Items, 2)
 		kassert.PodInPodListByUID(t, preemptor, remainingPods)
