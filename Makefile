@@ -19,6 +19,7 @@ INFORMER_GEN ?= $(GO) tool k8s.io/code-generator/cmd/informer-gen
 HELM ?= $(GO) tool helm.sh/helm/v4/cmd/helm
 
 MODULE = $(shell $(GO) list -m)
+BUILD_TAGS := unit,e2e
 
 # KIND
 KIND_CLUSTER_NAME := "kind-scheduler-test"
@@ -119,11 +120,11 @@ go-tidy-check: generate ## Check if go.mod and go.sum are tidy.
 
 .PHONY: go-fix
 go-fix: generate ## Run go fix
-	$(GO) fix ./...
+	$(GO) fix -tags=$(BUILD_TAGS) ./...
 
-.PHONY: go-fix-checl
-go-fix-check: generate ## Run go fix
-	$(GO) fix -diff ./...
+.PHONY: go-fix-check
+go-fix-check: generate ## Check if go fix has any pending changes.
+	$(GO) fix -tags=$(BUILD_TAGS) -diff ./...
 
 .PHONY: go-mod-download
 go-mod-download: generate ## Download dependencies from go.mod and go.sum.

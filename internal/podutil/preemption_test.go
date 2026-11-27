@@ -43,12 +43,12 @@ func TestTerminatingByPreemption(t *testing.T) {
 
 	// Deleted without DisruptionTarget condition (normal deletion).
 	assert.False(t, podutil.TerminatingByPreemption(&corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{DeletionTimestamp: &now},
+		DeletionTimestamp: &now,
 	}))
 
 	// Deleted with wrong reason.
 	assert.False(t, podutil.TerminatingByPreemption(&corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{DeletionTimestamp: &now},
+		DeletionTimestamp: &now,
 		Status: corev1.PodStatus{Conditions: []corev1.PodCondition{{
 			Type:   corev1.DisruptionTarget,
 			Status: corev1.ConditionTrue,
@@ -58,8 +58,8 @@ func TestTerminatingByPreemption(t *testing.T) {
 
 	// Deleted with PreemptionByScheduler condition.
 	assert.True(t, podutil.TerminatingByPreemption(&corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{DeletionTimestamp: &now},
-		Status:     corev1.PodStatus{Conditions: []corev1.PodCondition{preemptionCond}},
+		DeletionTimestamp: &now,
+		Status:            corev1.PodStatus{Conditions: []corev1.PodCondition{preemptionCond}},
 	}))
 }
 

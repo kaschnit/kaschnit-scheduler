@@ -19,11 +19,9 @@ func TestCheckPodRemovalViolations(t *testing.T) {
 	newPodInfo := func(name, ns string, lbls map[string]string) fwk.PodInfo {
 		t.Helper()
 		pi, err := framework.NewPodInfo(&corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      name,
-				Namespace: ns,
-				Labels:    lbls,
-			},
+			Name:      name,
+			Namespace: ns,
+			Labels:    lbls,
 		})
 		require.NoError(t, err)
 		return pi
@@ -35,7 +33,8 @@ func TestCheckPodRemovalViolations(t *testing.T) {
 		p3 := newPodInfo("p3", "default", map[string]string{"app": "web"})
 
 		pdb := &policyv1.PodDisruptionBudget{
-			ObjectMeta: metav1.ObjectMeta{Name: "web-pdb", Namespace: "default"},
+			Name:      "web-pdb",
+			Namespace: "default",
 			Spec: policyv1.PodDisruptionBudgetSpec{
 				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "web"}},
 			},
@@ -61,7 +60,8 @@ func TestCheckPodRemovalViolations(t *testing.T) {
 
 		pdbs := []*policyv1.PodDisruptionBudget{
 			{
-				ObjectMeta: metav1.ObjectMeta{Name: "web-pdb", Namespace: "default"},
+				Name:      "web-pdb",
+				Namespace: "default",
 				Spec: policyv1.PodDisruptionBudgetSpec{
 					Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "web"}},
 				},
@@ -72,9 +72,10 @@ func TestCheckPodRemovalViolations(t *testing.T) {
 			},
 			{
 				// Empty selector matches nothing per Kubernetes PDB semantics.
-				ObjectMeta: metav1.ObjectMeta{Name: "empty-pdb", Namespace: "default"},
-				Spec:       policyv1.PodDisruptionBudgetSpec{Selector: &metav1.LabelSelector{}},
-				Status:     policyv1.PodDisruptionBudgetStatus{DisruptionsAllowed: 0},
+				Name:      "empty-pdb",
+				Namespace: "default",
+				Spec:      policyv1.PodDisruptionBudgetSpec{Selector: &metav1.LabelSelector{}},
+				Status:    policyv1.PodDisruptionBudgetStatus{DisruptionsAllowed: 0},
 			},
 		}
 

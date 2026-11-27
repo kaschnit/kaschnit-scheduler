@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // TODO: Additional tests to add:
@@ -62,7 +61,7 @@ func TestPreemption(t *testing.T) {
 		}
 
 		h.CreateQueues(t, &schedulingv1.Queue{
-			ObjectMeta: metav1.ObjectMeta{Name: "tenant-a"},
+			Name: "tenant-a",
 			Spec: schedulingv1.QueueSpec{
 				Quota: schedulingv1.QuotaSpec{
 					Max: corev1.ResourceList{
@@ -161,7 +160,7 @@ func TestPreemption(t *testing.T) {
 		h.CreateNodes(t, 10)
 
 		h.CreateQueues(t, &schedulingv1.Queue{
-			ObjectMeta: metav1.ObjectMeta{Name: "tenant-a"},
+			Name: "tenant-a",
 			Spec: schedulingv1.QueueSpec{
 				Quota: schedulingv1.QuotaSpec{
 					Max: corev1.ResourceList{
@@ -249,7 +248,7 @@ func TestPreemption(t *testing.T) {
 		h.CreateNodes(t, 1)
 
 		h.CreateQueues(t, &schedulingv1.Queue{
-			ObjectMeta: metav1.ObjectMeta{Name: "tenant-a"},
+			Name: "tenant-a",
 			Spec: schedulingv1.QueueSpec{
 				Quota: schedulingv1.QuotaSpec{
 					Max: corev1.ResourceList{

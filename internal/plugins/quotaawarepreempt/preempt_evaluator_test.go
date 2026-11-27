@@ -3,6 +3,7 @@
 package quotaawarepreempt_test
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/kaschnit/kaschnit-scheduler/apis/scheduling"
@@ -21,18 +22,14 @@ import (
 
 func makeTestPod(name, queueName string, prio int32, extraLabels map[string]string) *corev1.Pod {
 	lbls := make(map[string]string, len(extraLabels)+1)
-	for k, v := range extraLabels {
-		lbls[k] = v
-	}
+	maps.Copy(lbls, extraLabels)
 	if queueName != "" {
 		lbls[scheduling.LabelKeyQueue] = queueName
 	}
 
 	return &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:   name,
-			Labels: lbls,
-		},
+		Name:   name,
+		Labels: lbls,
 		Spec: corev1.PodSpec{
 			Priority: new(prio),
 		},

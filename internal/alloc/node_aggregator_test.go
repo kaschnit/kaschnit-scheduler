@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/kubernetes/pkg/scheduler/framework"
 )
@@ -105,10 +104,8 @@ func TestCounter(t *testing.T) {
 
 func newNode(name string, allocatable corev1.ResourceList) *corev1.Node {
 	return &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: name,
-			UID:  uuid.NewUUID(),
-		},
+		Name: name,
+		UID:  uuid.NewUUID(),
 		Status: corev1.NodeStatus{
 			Allocatable: allocatable,
 		},

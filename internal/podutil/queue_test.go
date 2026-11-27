@@ -9,34 +9,25 @@ import (
 	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestGetQueueName(t *testing.T) {
 	assert.Equal(t, "", podutil.GetQueueName(nil))
 	assert.Equal(t, "", podutil.GetQueueName(&corev1.Pod{}))
 	assert.Equal(t, "tenant-a", podutil.GetQueueName(&corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Labels: map[string]string{scheduling.LabelKeyQueue: "tenant-a"},
-		},
+		Labels: map[string]string{scheduling.LabelKeyQueue: "tenant-a"},
 	}))
 }
 
 func TestInSameQueue(t *testing.T) {
 	podA1 := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Labels: map[string]string{scheduling.LabelKeyQueue: "tenant-a"},
-		},
+		Labels: map[string]string{scheduling.LabelKeyQueue: "tenant-a"},
 	}
 	podA2 := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Labels: map[string]string{scheduling.LabelKeyQueue: "tenant-a"},
-		},
+		Labels: map[string]string{scheduling.LabelKeyQueue: "tenant-a"},
 	}
 	podB := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Labels: map[string]string{scheduling.LabelKeyQueue: "tenant-b"},
-		},
+		Labels: map[string]string{scheduling.LabelKeyQueue: "tenant-b"},
 	}
 	podNoQueue := &corev1.Pod{}
 
