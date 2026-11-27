@@ -3,7 +3,6 @@ package kubetest
 import (
 	"context"
 	"errors"
-	"strconv"
 	"testing"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/dynamic/dynamicinformer"
 	"k8s.io/client-go/informers"
@@ -71,7 +71,7 @@ func NewHarness(t *testing.T, cluster *Cluster) *Harness {
 	kubeScheduler, err := newKubeScheduler(ctx, restCfg, k8sClient, infFactory, dynInfFactory)
 	require.NoError(t, err, "failed to create kube-scheduler")
 
-	nsName := "test-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	nsName := "test-" + string(uuid.NewUUID())
 	_, err = k8sClient.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
 		Name: nsName,
 	}, metav1.CreateOptions{})

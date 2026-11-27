@@ -1,6 +1,6 @@
 //go:build e2e
 
-package quotaawarepreempt_test
+package e2e_test
 
 import (
 	"testing"
@@ -35,7 +35,9 @@ import (
 //   - Preempt pod consuming resource X and Y when requesting resources X and Z
 //   - Interaction with PriorityClass.preemptionPolicy
 //   - Interaction with pods not assigned to a queue
-func TestPlugin(t *testing.T) {
+func TestPreemption(t *testing.T) {
+	t.Parallel()
+
 	cluster := kubetest.StartCluster(t)
 
 	t.Run("Preempt one in same queue for capacity", func(t *testing.T) {
