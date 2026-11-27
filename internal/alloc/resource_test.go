@@ -55,7 +55,7 @@ func TestResourcePlus(t *testing.T) {
 	})
 }
 
-func TesResourceMinus(t *testing.T) {
+func TestResourceMinus(t *testing.T) {
 	cpuOnlyRes := alloc.Resources{
 		alloc.ResourceNameCPU: *resource.NewMilliQuantity(1, resource.DecimalSI),
 	}
@@ -97,7 +97,7 @@ func TesResourceMinus(t *testing.T) {
 		}, result)
 	})
 
-	t.Run("sum multiple resources with overlap and no overlap", func(t *testing.T) {
+	t.Run("subtract multiple resources with overlap and no overlap", func(t *testing.T) {
 		result := cpuMemRes1.Minus(cpuOnlyRes).Minus(gpuRes1).Minus(gpuRes2)
 		assert.Equal(t, alloc.Resources{
 			alloc.ResourceNameCPU:    *resource.NewMilliQuantity(4, resource.DecimalSI),
@@ -105,4 +105,76 @@ func TesResourceMinus(t *testing.T) {
 			"nvidia.com/gpu":         *resource.NewQuantity(-9, resource.DecimalSI),
 		}, result)
 	})
+}
+
+func TestResourcesAnyGreaterIntersecting(t *testing.T) {
+	max := alloc.Resources{
+		alloc.ResourceNameCPU:    resource.MustParse("4"),
+		alloc.ResourceNameMemory: resource.MustParse("8Gi"),
+	}
+
+	// Within bounds on all intersecting resources.
+	assert.False(t, alloc.Resources{
+		alloc.ResourceNameCPU:    resource.MustParse("4"),
+		alloc.ResourceNameMemory: resource.MustParse("4Gi"),
+	}.AnyGreaterIntersecting(max))
+
+	// Exceeds one intersecting resource.
+	assert.True(t, alloc.Resources{
+		alloc.ResourceNameCPU:    resource.MustParse("5"),
+		alloc.ResourceNameMemory: resource.MustParse("1Gi"),
+	}.AnyGreaterIntersecting(max))
+
+	// Non-intersecting resource (not constrained by max) does not trigger.
+	assert.False(t, alloc.Resources{
+		"nvidia.com/gpu": resource.MustParse("10"),
+	}.AnyGreaterIntersecting(max))
+
+	// Empty max never triggers.
+	assert.False(t, alloc.Resources{
+		alloc.ResourceNameCPU: resource.MustParse("100"),
+	}.AnyGreaterIntersecting(nil))
+}
+
+func TestResourcesTakeMinExisting(t *testing.T) {
+	clusterTotal := alloc.Resources{
+		alloc.ResourceNameCPU:    resource.MustParse("8"),
+		alloc.ResourceNameMemory: resource.MustParse("16Gi"),
+	}
+	quotaMax := alloc.Resources{
+		alloc.ResourceNameCPU:    resource.MustParse("4"),
+		alloc.ResourceNameMemory: resource.MustParse("32Gi"),
+		"nvidia.com/gpu":         resource.MustParse("2"),
+	}
+
+	effective := clusterTotal.TakeMinExisting(quotaMax)
+	assert.True(t, effective.Equal(alloc.Resources{
+		alloc.ResourceNameCPU:    resource.MustParse("4"),
+		alloc.ResourceNameMemory: resource.MustParse("16Gi"),
+	}))
+	// Original clusterTotal must not be mutated.
+	assert.True(t, clusterTotal.Equal(alloc.Resources{
+		alloc.ResourceNameCPU:    resource.MustParse("8"),
+		alloc.ResourceNameMemory: resource.MustParse("16Gi"),
+	}))
+}
+
+func TestResourcesEqual(t *testing.T) {
+	a := alloc.Resources{
+		alloc.ResourceNameCPU: resource.MustParse("1000m"),
+	}
+	b := alloc.Resources{
+		alloc.ResourceNameCPU: resource.MustParse("1"),
+	}
+	c := alloc.Resources{
+		alloc.ResourceNameCPU:    resource.MustParse("1"),
+		alloc.ResourceNameMemory: resource.MustParse("0"),
+	}
+	d := alloc.Resources{
+		alloc.ResourceNameCPU: resource.MustParse("2"),
+	}
+
+	assert.True(t, a.Equal(b))
+	assert.False(t, a.Equal(c))
+	assert.False(t, a.Equal(d))
 }

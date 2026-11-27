@@ -106,7 +106,7 @@ func TestCounter(t *testing.T) {
 func newNode(name string, allocatable corev1.ResourceList) *corev1.Node {
 	return &corev1.Node{
 		ObjectMeta: metav1.ObjectMeta{
-			Name: "name",
+			Name: name,
 			UID:  uuid.NewUUID(),
 		},
 		Status: corev1.NodeStatus{

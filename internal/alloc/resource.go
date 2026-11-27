@@ -85,7 +85,9 @@ func (r Resources) Sub(other Resources) {
 			currentQty.Sub(otherQty)
 			r[name] = currentQty
 		} else {
-			r[name] = otherQty.DeepCopy()
+			negQty := resource.Quantity{Format: otherQty.Format}
+			negQty.Sub(otherQty)
+			r[name] = negQty
 		}
 	}
 }
