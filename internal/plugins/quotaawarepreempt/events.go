@@ -1,0 +1,133 @@
+package quotaawarepreempt
+
+import (
+	"context"
+	"fmt"
+
+	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
+	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
+	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/klog/v2"
+	fwk "k8s.io/kube-scheduler/framework"
+)
+
+// EventsToRegister implements [framework.EnqueueExtensions].
+func (plugin *Plugin) EventsToRegister(_ context.Context) ([]fwk.ClusterEventWithHint, error) {
+	return []fwk.ClusterEventWithHint{
+		// Deleting or terminating an assigned pod frees quota in its queue.
+		// Also satisfies async preemption un-gating (matching DefaultPreemption).
+		{
+			Event: fwk.ClusterEvent{
+				Resource:   fwk.AssignedPod,
+				ActionType: fwk.Delete,
+			},
+			QueueingHintFn: plugin.isSchedulableAfterPodDelete,
+		},
+		// Deleting an unscheduled (possibly nominated) pod can free nominated quota in its queue.
+		{
+			Event: fwk.ClusterEvent{
+				Resource:   fwk.UnscheduledPod,
+				ActionType: fwk.Delete,
+			},
+			QueueingHintFn: plugin.isSchedulableAfterPodDelete,
+		},
+		// Updating the rejected pod's queue label or scaling down its requests may allow it to fit in quota.
+		{
+			Event: fwk.ClusterEvent{
+				Resource:   fwk.TargetPod,
+				ActionType: fwk.UpdatePodLabel | fwk.UpdatePodScaleDown,
+			},
+			QueueingHintFn: plugin.isSchedulableAfterTargetPodUpdate,
+		},
+		// Creating or updating the pod's Queue spec (e.g. raising quota or changing preemption rules)
+		// may make the pod schedulable. Status-only patches are filtered out in the hint.
+		{
+			Event: fwk.ClusterEvent{
+				Resource:   fwk.EventResource(schedv1.QueueFQRN),
+				ActionType: fwk.Add | fwk.Update,
+			},
+			QueueingHintFn: plugin.isSchedulableAfterQueueChange,
+		},
+	}, nil
+}
+
+func (plugin *Plugin) isSchedulableAfterPodDelete(
+	_ klog.Logger,
+	pod *corev1.Pod,
+	oldObj, _ any,
+) (fwk.QueueingHint, error) {
+	deletedPod, ok := oldObj.(*corev1.Pod)
+	if !ok {
+		return fwk.Queue, fmt.Errorf("expected *corev1.Pod in oldObj, got %T", oldObj)
+	}
+
+	if podutil.InSameQueue(pod, deletedPod) {
+		return fwk.Queue, nil
+	}
+
+	return fwk.QueueSkip, nil
+}
+
+func (plugin *Plugin) isSchedulableAfterTargetPodUpdate(
+	_ klog.Logger,
+	_ *corev1.Pod,
+	oldObj, newObj any,
+) (fwk.QueueingHint, error) {
+	oldPod, ok := oldObj.(*corev1.Pod)
+	if !ok {
+		return fwk.Queue, fmt.Errorf("expected *corev1.Pod in oldObj, got %T", oldObj)
+	}
+
+	newPod, ok := newObj.(*corev1.Pod)
+	if !ok {
+		return fwk.Queue, fmt.Errorf("expected *corev1.Pod in newObj, got %T", newObj)
+	}
+
+	if podutil.GetQueueName(oldPod) != podutil.GetQueueName(newPod) {
+		return fwk.Queue, nil
+	}
+
+	// Requeue if resource requests changed (e.g. UpdatePodScaleDown).
+	if !alloc.FromPodReq(oldPod).Equal(alloc.FromPodReq(newPod)) {
+		return fwk.Queue, nil
+	}
+
+	return fwk.QueueSkip, nil
+}
+
+func (plugin *Plugin) isSchedulableAfterQueueChange(
+	_ klog.Logger,
+	pod *corev1.Pod,
+	oldObj, newObj any,
+) (fwk.QueueingHint, error) {
+	podQueue := podutil.GetQueueName(pod)
+	if podQueue == "" {
+		return fwk.QueueSkip, nil
+	}
+
+	// Dynamic informer events pass *unstructured.Unstructured (which implements metav1.Object).
+	newMeta, ok := newObj.(metav1.Object)
+	if !ok {
+		return fwk.Queue, fmt.Errorf("expected metav1.Object in newObj, got %T", newObj)
+	}
+
+	if newMeta.GetName() != podQueue {
+		return fwk.QueueSkip, nil
+	}
+
+	// On updates, skip status-only patches (e.g. the periodic statusUpdateLoop), which do not bump generation.
+	if oldObj != nil {
+		oldMeta, ok := oldObj.(metav1.Object)
+		if !ok {
+			return fwk.Queue, fmt.Errorf("expected metav1.Object in oldObj, got %T", oldObj)
+		}
+
+		if oldMeta.GetGeneration() != 0 && oldMeta.GetGeneration() == newMeta.GetGeneration() {
+			return fwk.QueueSkip, nil
+		}
+	}
+
+	return fwk.Queue, nil
+}

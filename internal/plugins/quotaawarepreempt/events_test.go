@@ -1,0 +1,124 @@
+//go:build unit
+
+package quotaawarepreempt_test
+
+import (
+	"testing"
+
+	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
+	"github.com/kaschnit/kaschnit-scheduler/internal/plugins/quotaawarepreempt"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/klog/v2/ktesting"
+	fwk "k8s.io/kube-scheduler/framework"
+)
+
+func findEventHint(t *testing.T, events []fwk.ClusterEventWithHint, res fwk.EventResource) fwk.QueueingHintFn {
+	t.Helper()
+	for _, e := range events {
+		if e.Event.Resource == res {
+			require.NotNil(t, e.QueueingHintFn)
+			return e.QueueingHintFn
+		}
+	}
+	t.Fatalf("event resource %q not registered", res)
+	return nil
+}
+
+func TestEventsToRegister_QueueingHints(t *testing.T) {
+	logger, _ := ktesting.NewTestContext(t)
+	plugin := &quotaawarepreempt.Plugin{}
+
+	events, err := plugin.EventsToRegister(t.Context())
+	require.NoError(t, err)
+
+	podQ := makeTestPod("pending", "q-a", 10, nil)
+	podUnqueued := makeTestPod("pending-vanilla", "", 10, nil)
+
+	t.Run("AssignedPod delete requeues only pods in the same queue", func(t *testing.T) {
+		hintFn := findEventHint(t, events, fwk.AssignedPod)
+
+		hint, err := hintFn(logger, podQ, makeTestPod("del-same", "q-a", 10, nil), nil)
+		require.NoError(t, err)
+		assert.Equal(t, fwk.Queue, hint)
+
+		hint, err = hintFn(logger, podQ, makeTestPod("del-other", "q-b", 10, nil), nil)
+		require.NoError(t, err)
+		assert.Equal(t, fwk.QueueSkip, hint)
+
+		hint, err = hintFn(logger, podUnqueued, makeTestPod("del-unqueued", "", 10, nil), nil)
+		require.NoError(t, err)
+		assert.Equal(t, fwk.QueueSkip, hint)
+	})
+
+	t.Run("TargetPod update requeues on queue label or request change", func(t *testing.T) {
+		hintFn := findEventHint(t, events, fwk.TargetPod)
+
+		oldPod := makeTestPod("pending", "q-a", 10, map[string]string{"app": "v1"})
+		oldPod.Spec.Containers = []corev1.Container{{
+			Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+			},
+		}}
+
+		// Unrelated label change -> skip.
+		sameQPod := oldPod.DeepCopy()
+		sameQPod.Labels["app"] = "v2"
+		hint, err := hintFn(logger, sameQPod, oldPod, sameQPod)
+		require.NoError(t, err)
+		assert.Equal(t, fwk.QueueSkip, hint)
+
+		// Queue label change -> queue.
+		movedQPod := makeTestPod("pending", "q-b", 10, map[string]string{"app": "v1"})
+		movedQPod.Spec.Containers = oldPod.Spec.Containers
+		hint, err = hintFn(logger, movedQPod, oldPod, movedQPod)
+		require.NoError(t, err)
+		assert.Equal(t, fwk.Queue, hint)
+
+		// Request scale down -> queue.
+		scaledPod := oldPod.DeepCopy()
+		scaledPod.Spec.Containers[0].Resources.Requests[corev1.ResourceCPU] = resource.MustParse("1")
+		hint, err = hintFn(logger, scaledPod, oldPod, scaledPod)
+		require.NoError(t, err)
+		assert.Equal(t, fwk.Queue, hint)
+	})
+
+	t.Run("Queue CRD events skip other queues and status-only updates", func(t *testing.T) {
+		hintFn := findEventHint(t, events, fwk.EventResource(schedv1.QueueFQRN))
+
+		newQueueObj := func(name string, gen int64) *unstructured.Unstructured {
+			u := &unstructured.Unstructured{}
+			u.SetName(name)
+			u.SetGeneration(gen)
+			return u
+		}
+
+		// Queue Add for same queue -> queue.
+		hint, err := hintFn(logger, podQ, nil, newQueueObj("q-a", 1))
+		require.NoError(t, err)
+		assert.Equal(t, fwk.Queue, hint)
+
+		// Queue Update for another queue -> skip.
+		hint, err = hintFn(logger, podQ, newQueueObj("q-b", 1), newQueueObj("q-b", 2))
+		require.NoError(t, err)
+		assert.Equal(t, fwk.QueueSkip, hint)
+
+		// Status-only update (same generation) for same queue -> skip.
+		hint, err = hintFn(logger, podQ, newQueueObj("q-a", 2), newQueueObj("q-a", 2))
+		require.NoError(t, err)
+		assert.Equal(t, fwk.QueueSkip, hint)
+
+		// Spec update (generation bumped) for same queue -> queue.
+		hint, err = hintFn(logger, podQ, newQueueObj("q-a", 2), newQueueObj("q-a", 3))
+		require.NoError(t, err)
+		assert.Equal(t, fwk.Queue, hint)
+
+		// Unqueued pod -> skip.
+		hint, err = hintFn(logger, podUnqueued, nil, newQueueObj("q-a", 1))
+		require.NoError(t, err)
+		assert.Equal(t, fwk.QueueSkip, hint)
+	})
+}

@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	configv1 "github.com/kaschnit/kaschnit-scheduler/apis/config/v1"
-	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
 	schedclients "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling"
 	schedinformers "github.com/kaschnit/kaschnit-scheduler/client/informers/externalversions"
 	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
@@ -340,35 +339,4 @@ func (plugin *Plugin) Unreserve(ctx context.Context, state fwk.CycleState, pod *
 	if err := plugin.queueMgr.DeletePodIfPresent(pod); err != nil {
 		logger.Error(err, "Failed to remove Pod from its associated queue quota", "pod", klog.KObj(pod))
 	}
-}
-
-// EventsToRegister implements [framework.EnqueueExtensions].
-func (plugin *Plugin) EventsToRegister(_ context.Context) ([]fwk.ClusterEventWithHint, error) {
-	// Return the events that may cause pods that this plugin failed to becomes schedulable.
-	// This seems like it might have a bug related which causes events to not move pods off of the
-	// unschedulable queue.
-	// See: https://github.com/kubernetes/kubernetes/issues/110175
-	// See: https://github.com/kubernetes/kubernetes/issues/87850
-	return []fwk.ClusterEventWithHint{
-		// Changes to a pod may cause previously unschedulable pods to become schedulable.
-		{
-			Event: fwk.ClusterEvent{
-				Resource:   fwk.Pod,
-				ActionType: fwk.Update | fwk.Delete,
-			},
-			QueueingHintFn: func(logger klog.Logger, pod *corev1.Pod, oldObj, newObj any) (fwk.QueueingHint, error) {
-				return fwk.Queue, nil
-			},
-		},
-		// Changes to a queue may cause previously unschedulable pods to become schedulable.
-		{
-			Event: fwk.ClusterEvent{
-				Resource:   fwk.EventResource(schedv1.QueueFQRN),
-				ActionType: fwk.All,
-			},
-			QueueingHintFn: func(logger klog.Logger, pod *corev1.Pod, oldObj, newObj any) (fwk.QueueingHint, error) {
-				return fwk.Queue, nil
-			},
-		},
-	}, nil
 }
