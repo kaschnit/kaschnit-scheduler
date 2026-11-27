@@ -156,12 +156,11 @@ func (plugin *Plugin) PreFilter(
 		"pod", klog.KObj(pod))
 	logger.V(5).Info("Running PreFilter")
 
-	stateMgr := NewStateManager(state)
 	requestedRes := alloc.FromPodReq(pod)
-	qSnapshot := NewQueueSnapshotState(plugin.queueMgr)
+	qSnapshot := newQueueSnapshotState(plugin.queueMgr)
 	// Defer because below code may modify the snapshot's queueMgr.
 	// Ensure we wait to write the state until we have made all modifications.
-	defer stateMgr.WriteQueueSnapshot(qSnapshot)
+	defer writeQueueSnapshot(state, qSnapshot)
 
 	podQ := qSnapshot.QueueMgr.Get(pod)
 	if podQ == nil {
@@ -278,7 +277,7 @@ func (plugin *Plugin) AddPod(
 		"podToAdd", klog.KObj(podInfoToAdd.GetPod()))
 	logger.V(5).Info("Running AddPod")
 
-	quotaSnapshot, err := NewStateManager(state).ReadQueueSnapshot()
+	quotaSnapshot, err := readQueueSnapshot(state)
 	if err != nil {
 		logger.Error(err, "Failed to read quotaSnapshotState from cycleState")
 		return fwk.NewStatus(fwk.Error, err.Error())
@@ -305,7 +304,7 @@ func (plugin *Plugin) RemovePod(
 		"podToRemove", klog.KObj(podInfoToRemove.GetPod()))
 	logger.V(5).Info("Running RemovePod")
 
-	quotaSnapshot, err := NewStateManager(state).ReadQueueSnapshot()
+	quotaSnapshot, err := readQueueSnapshot(state)
 	if err != nil {
 		logger.Error(err, "Failed to read quotaSnapshotState from cycleState")
 		return fwk.NewStatus(fwk.Error, err.Error())

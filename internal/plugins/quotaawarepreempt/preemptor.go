@@ -62,10 +62,9 @@ func (p *preemptor) PodEligibleToPreemptOthers(
 	nominatedNodeStatus *fwk.Status,
 ) (bool, string) {
 	logger := p.logger.WithValues("preemptorPod", klog.KObj(pod))
-	stateMgr := NewStateManager(p.cycleState)
 
 	// Fetch the queue snapshot.
-	queueSnapshot, err := stateMgr.ReadQueueSnapshot()
+	queueSnapshot, err := readQueueSnapshot(p.cycleState)
 	if err != nil {
 		logger.Error(err, "Failed to read queueSnapshot from cycleState")
 		return false, "Not eligible to preempt due to failed to read queue snapshot from cycleState."
@@ -170,9 +169,7 @@ func (p *preemptor) SelectVictimsOnNode(
 	// preemption with a clean state each time.
 	// It's not the same as the preemptor's cycleState because it persists changes
 	// when calling simulated PreFilter/Filter/etc.
-	stateMgr := NewStateManager(state)
-
-	queueSnapshot, err := stateMgr.ReadQueueSnapshot()
+	queueSnapshot, err := readQueueSnapshot(state)
 	if err != nil {
 		logger.Error(err, "Failed to read queueSnapshot from cycleState")
 		return nil, 0, fwk.NewStatus(fwk.Unschedulable, "Failed to read queueSnapshot from cycleState")
