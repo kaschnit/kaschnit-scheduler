@@ -3,14 +3,13 @@ package quotaawarepreempt
 import (
 	"context"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"slices"
 
 	configv1 "github.com/kaschnit/kaschnit-scheduler/apis/config/v1"
 	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
 	"github.com/kaschnit/kaschnit-scheduler/internal/pdbeval"
 	"github.com/kaschnit/kaschnit-scheduler/internal/pods"
-	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	corev1helpers "k8s.io/component-helpers/scheduling/corev1"
@@ -46,7 +45,7 @@ func (p *preemptor) GetOffsetAndNumCandidates(nodes int32) (int32, int32) {
 	}
 
 	// Use random offset to spread preemptions uniformly across candidate nodes.
-	return rand.Int31(), max(1, nodes)
+	return rand.Int32(), max(1, nodes)
 }
 
 // OrderedScoreFuncs implements [preemption.Interface].
@@ -66,11 +65,6 @@ func (p *preemptor) PodEligibleToPreemptOthers(
 	logger := p.logger.WithValues("preemptorPod", klog.KObj(pod))
 	stateMgr := NewStateManager(p.cycleState)
 
-	// Check the PreemptionPolicy specified by the pod's PriorityClass.
-	if !pods.PolicyAllowsPreemption(pod) {
-		return false, "Not eligible to preempt due to configured preemptionPolicy"
-	}
-
 	// Fetch the queue snapshot.
 	queueSnapshot, err := stateMgr.ReadQueueSnapshot()
 	if err != nil {
@@ -78,11 +72,10 @@ func (p *preemptor) PodEligibleToPreemptOthers(
 		return false, "Not eligible to preempt due to failed to read queue snapshot from cycleState."
 	}
 
-	preemptEvaluator := queue.NewPreemptionEvaluator(queueSnapshot.QueueMgr, pod)
-
 	// Pod is not eligible to preempt if its queue config says it can't preempt.
+	preemptEvaluator := NewPreemptEvaluator(queueSnapshot.QueueMgr, pod)
 	if !preemptEvaluator.CanPodPreemptOthers() {
-		return false, "Not eligible to preempt due to queue's preemption config not allowing preemption."
+		return false, "Not eligible to preempt due to pod's preemption config not allowing preemption."
 	}
 
 	// If no nominated node for this pod, then it has not yet been considered for preemption.
@@ -100,7 +93,7 @@ func (p *preemptor) PodEligibleToPreemptOthers(
 	// This logic is very similar to that of the in-tree DefaultPreemption plugin:
 	// https://github.com/kubernetes/kubernetes/blob/90608d95012a53ab5c359cf8fe37f06601e2aaf7/pkg/scheduler/framework/plugins/defaultpreemption/default_preemption.go#L371-L375
 	if nominatedNodeStatus.Code() == fwk.UnschedulableAndUnresolvable {
-		logger.Info("Nominated node is UnschedulableAndUnresolvable, eligible to preempt")
+		logger.Info("Previous nominated node is UnschedulableAndUnresolvable, eligible to preempt")
 		return true, ""
 	}
 
@@ -121,72 +114,37 @@ func (p *preemptor) PodEligibleToPreemptOthers(
 	// on the nominated node; such terminations may indicate that the preemption resulting
 	// from the previous victim selection is still in-progress.
 	// We don't want to perform victim selection if we don't have to because it's expensive.
-	requestedRes := alloc.FromPodReq(pod)
-	preemptorPriority := corev1helpers.PodPriority(pod)
-	preemptorQ := queueSnapshot.QueueMgr.Get(pod)
-	if preemptorQ != nil { // Quota-aware preemption path
-		wouldBeOverQuota := preemptorQ.Quota().WouldPutOverMax(requestedRes)
+	//
+	// Check for terminating pods (marked for deletion) that will clear up space for preemptor.
+	// This check prevents additional preemptions unnecessarily.
+	logger.Info("Checking potential victim pods that would exclude eligibility")
+	preemptorPrio := corev1helpers.PodPriority(pod)
+	wouldBeOverQuota := preemptEvaluator.WouldBeOverMaxQuota()
+	for _, victimInfo := range nodeInfo.GetPods() {
+		victimPod := victimInfo.GetPod()
+		victimLogger := logger.V(5).WithValues("victimPod", klog.KObj(victimPod))
 
-		// Check for terminating pods (marked for deletion) that will clear up space for preemptor.
-		// This check prevents additional preemptions unnecessarily.
-		logger.Info("Checking potential victim pods that would exclude eligibility")
-		for _, victimInfo := range nodeInfo.GetPods() {
-			victimLogger := logger.V(5).WithValues("victimPod", klog.KObj(victimInfo.GetPod()))
-
-			victimLogger.Info("Checking potential victim pod")
-			if !pods.TerminatingByPreemption(victimInfo.GetPod()) {
-				// Potential victim is not being deleted by preemption, move on to the next.
-				victimLogger.Info("Potential victim is not terminating via preemption, does not exclude eligibility")
-				continue
-			}
-			if corev1helpers.PodPriority(victimInfo.GetPod()) >= preemptorPriority {
-				// Terminating pod does not have lower priority.
-				// Thus it is not a preemption victim, it's just a terminating pod.
-				victimLogger.Info("Potential victim is not lower priority, does not exclude eligibility")
-				continue
-			}
-
-			victimQ := queueSnapshot.QueueMgr.Get(victimInfo.GetPod())
-			if victimQ == nil {
-				// No quota to check for victim, move on to the next.
-				victimLogger.Info("Potential victim does not have a queue, does not exclude eligibility")
-				continue
-			}
-			if !victimQ.CanPodBePreemptedByOthers(victimInfo.GetPod()) {
-				// Terminating pod is not allowed to be a victim per queue configuration.
-				// So it is not a preemption victim, it's just a terminating pod.
-				victimLogger.Info("Potential victim cannot be preempted, does not exclude eligibility")
-				continue
-			}
-
-			if preemptorQ.Name() == victimQ.Name() {
-				// There is a terminating victim in the queue (sharing quota with preemptor) and of lower priority.
-				// This may free up room to schedule the preemptor, so no need to preempt.
-				return false, "Not eligible to preempt due to a terminating preemption victim on the nominated node."
-			}
-			if preemptorQ.Name() != victimQ.Name() && !wouldBeOverQuota {
-				// There is a terminating victim in a different queue (not sharing quota with preemptor).
-				// The preemptor is also not going to be over its quota, and thus is schedulable in terms of quota.
-				// So, waiting for this victim to finish terminating will allow the preemptor to schedule.
-				return false, "Not eligible to preempt due to a terminating preemption victim on the nominated node."
-			}
+		victimLogger.Info("Checking potential victim pod")
+		if !pods.TerminatingByPreemption(victimPod) {
+			// Pod is not terminating due to preemption, so it does not exclude eligibility.
+			victimLogger.Info("Potential victim is not terminating due to preemption on nominated node, does not exclude eligibility")
+			continue
 		}
-	} else { // Vanilla preemption path
-		for _, victimInfo := range nodeInfo.GetPods() {
-			if !pods.TerminatingByPreemption(victimInfo.GetPod()) {
-				// Victim is not being deleted by preemption, move on to the next.
-				continue
-			}
-			if victimQuota := queueSnapshot.QueueMgr.Get(victimInfo.GetPod()); victimQuota != nil {
-				// Victim has a quota, do not evaluate for normal preemption path.
-				continue
-			}
+		if corev1helpers.PodPriority(victimPod) >= preemptorPrio {
+			// Terminating pod does not have lower priority than the preemptor,
+			// so it does not exclude eligibility.
+			victimLogger.Info("Potential victim is not lower priority, does not exclude eligibility")
+			continue
+		}
 
-			if corev1helpers.PodPriority(victimInfo.GetPod()) < preemptorPriority {
-				// There is a terminating victim of lower priority.
-				// This may free up room to schedule the preemptor, so no need to preempt.
-				return false, "Not eligible to preempt due to a terminating pod on the nominated node."
-			}
+		if pods.InSameQueue(pod, victimPod) || !wouldBeOverQuota {
+			// In same queue:
+			// 	There is a terminating lower-priority pod in the same queue (sharing quota with preemptor).
+			// 	This may free up both quota and node capacity to schedule the preemptor, so wait for it.
+			// Not over quota:
+			// 	The preemptor already fits in its quota (or has no queue) and only needs node capacity.
+			// 	Waiting for this lower-priority terminating pod will free node capacity for the preemptor.
+			return false, "Not eligible to preempt due to a terminating pod on the nominated node."
 		}
 	}
 
@@ -244,7 +202,9 @@ func (p *preemptor) SelectVictimsOnNode(
 	}
 
 	logger.Info("Looking for potential preemption victim on node")
-	potentialVictims := findPotentialVictims(pod, queueSnapshot, nodeInfo)
+
+	preemptEvaluator := NewPreemptEvaluator(queueSnapshot.QueueMgr, pod)
+	potentialVictims := FindPotentialPreemptVictims(preemptEvaluator, nodeInfo.GetPods())
 
 	if len(potentialVictims) == 0 {
 		// No potential victims are found, so we don't need to evaluate the node again since its state didn't change.
@@ -270,14 +230,13 @@ func (p *preemptor) SelectVictimsOnNode(
 		return nil, 0, status
 	}
 
-	preemptorQ := queueSnapshot.QueueMgr.Get(pod)
-	requestedRes := alloc.FromPodReq(pod)
-	if preemptorQ != nil && preemptorQ.Quota().WouldPutOverMax(requestedRes) {
+	if preemptEvaluator.WouldBeOverMaxQuota() {
 		// If there's a quota and it's exceeded even after removing all potential victims,
 		// there's nothing we can do on this node to make pods schedule. So this node is
 		// not eligible for preemption (i.e. has no eligible victims).
+		preemptorQ := queueSnapshot.QueueMgr.Get(pod)
 		logger.Info("Preemptor does not fit quota after removing potential victims from node",
-			"requested", requestedRes,
+			"requested", alloc.FromPodReq(pod),
 			"used", preemptorQ.Quota().Used(),
 			"max", preemptorQ.Quota().Max())
 		return nil, 0, fwk.NewStatus(fwk.Unschedulable,
@@ -327,7 +286,7 @@ func (p *preemptor) SelectVictimsOnNode(
 		// Check if the quotas are in violation after adding back the potential victim.
 		// This is to ensure that victims are selected such that the quota is reduced
 		// below the max to make room for the preemptor.
-		if preemptorQ != nil && preemptorQ.Quota().WouldPutOverMax(requestedRes) {
+		if preemptEvaluator.WouldBeOverMaxQuota() {
 			// Pod did not fit in quota with preemptor; this pod should indeed be a victim.
 			if err := removePod(pi); err != nil {
 				return false, err
@@ -382,44 +341,4 @@ func (p *preemptor) SelectVictimsOnNode(
 		"numPDBViolationVictims", numPDBViolationVictims)
 
 	return victims, numPDBViolationVictims, fwk.NewStatus(fwk.Success)
-}
-
-// findPotentialVictims identifies all potential preemption victims for preemptor.
-// preemptorQ may be nil if the preemptor does not belong to a queue. All other
-// arguments are expected to be non-nil.
-func findPotentialVictims(
-	preemptorPod *corev1.Pod,
-	queueSnapshot *QueueSnapshotState,
-	nodeInfo fwk.NodeInfo,
-) []fwk.PodInfo {
-	var potentialVictims []fwk.PodInfo
-
-	preemptEvaluator := queue.NewPreemptionEvaluator(queueSnapshot.QueueMgr, preemptorPod)
-	if preemptEvaluator.IsConfiguredForPreemption() { // Quota-aware preemption path
-		for _, victimInfo := range nodeInfo.GetPods() {
-			if !preemptEvaluator.IsPreemptionAllowed(victimInfo.GetPod()) {
-				// Not a victim if preemptor cannot preempt it.
-				continue
-			}
-
-			potentialVictims = append(potentialVictims, victimInfo)
-		}
-	} else { // Vanilla preemption path
-		preemptorPrio := corev1helpers.PodPriority(preemptorPod)
-		for _, victimInfo := range nodeInfo.GetPods() {
-			if victimQ := queueSnapshot.QueueMgr.Get(victimInfo.GetPod()); victimQ != nil {
-				// Not a victim for vanilla preemption path if it has a quota.
-				continue
-			}
-
-			if corev1helpers.PodPriority(victimInfo.GetPod()) >= preemptorPrio {
-				// Not a victim if it's same or higher priority than the preemptor.
-				continue
-			}
-
-			potentialVictims = append(potentialVictims, victimInfo)
-		}
-	}
-
-	return potentialVictims
 }

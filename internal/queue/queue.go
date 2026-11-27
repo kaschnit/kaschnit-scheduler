@@ -3,9 +3,7 @@ package queue
 import (
 	"sync"
 
-	"github.com/kaschnit/kaschnit-scheduler/apis/scheduling"
 	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
 )
 
@@ -71,35 +69,6 @@ func (q *Queue) PreemptionConfig() PreemptionConfig {
 	defer q.lock.RUnlock()
 
 	return q.preemptionCfg
-}
-
-// CanPodBePreemptedByOthers returns true if pod belonging to q is allowed to be preempted other pods.
-// This is based only on the configuration of q and pod, not other queues or pods.
-// Returns false if pod doesn't belong to q, regardless of configurations.
-func (q *Queue) CanPodBePreemptedByOthers(pod *corev1.Pod) bool {
-	if q == nil || pod == nil {
-		return false
-	}
-
-	q.lock.RLock()
-	defer q.lock.RUnlock()
-
-	// Does pod belong to q?
-	if pod.Labels[scheduling.LabelKeyQueue] != q.name {
-		return false
-	}
-
-	// Can q be preempted at all?
-	if !q.preemptionCfg.PreemptedBy.CanBePreempted() {
-		return false
-	}
-
-	// Does q allow pod to be preempted by others?
-	if !q.preemptionCfg.PreemptedBy.ToPods.Matches(labels.Set(pod.Labels)) {
-		return false
-	}
-
-	return true
 }
 
 // Labels returns the queue's labels.

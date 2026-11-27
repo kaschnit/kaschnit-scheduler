@@ -1,0 +1,194 @@
+package quotaawarepreempt
+
+import (
+	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
+	"github.com/kaschnit/kaschnit-scheduler/internal/pods"
+	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	corev1helpers "k8s.io/component-helpers/scheduling/corev1"
+	fwk "k8s.io/kube-scheduler/framework"
+)
+
+type PreemptEvaluator interface {
+	CanPodPreemptOthers() bool
+	CanPreemptPod(victim *corev1.Pod) bool
+	WouldBeOverMaxQuota() bool
+}
+
+// NewPreemptEvaluator creates a new [PreemptEvaluator].
+func NewPreemptEvaluator(queueMgr *queue.Manager, preemptor *corev1.Pod) PreemptEvaluator {
+	if preemptor == nil {
+		return noopPreemptEvaluator{}
+	}
+
+	podPrio := corev1helpers.PodPriority(preemptor)
+
+	if queueName := pods.GetQueueName(preemptor); queueName != "" {
+		if queueMgr == nil {
+			return noopPreemptEvaluator{}
+		}
+
+		q := queueMgr.GetByName(queueName)
+		if q == nil {
+			// Pod references a queue that does not exist; do not fall back to vanilla preemption.
+			return noopPreemptEvaluator{}
+		}
+
+		return queuePreemptEvaluator{
+			queueMgr:     queueMgr,
+			pod:          preemptor,
+			queue:        q,
+			podPrio:      podPrio,
+			requestedRes: alloc.FromPodReq(preemptor),
+		}
+	}
+
+	return vanillaPreemptEvaluator{
+		pod:     preemptor,
+		podPrio: podPrio,
+	}
+}
+
+// FindPotentialPreemptVictims identifies all potential preemption victims for the preemptor.
+func FindPotentialPreemptVictims(pe PreemptEvaluator, pods []fwk.PodInfo) []fwk.PodInfo {
+	if !pe.CanPodPreemptOthers() {
+		return nil
+	}
+
+	var potentialVictims []fwk.PodInfo
+	for _, victimInfo := range pods {
+		if pe.CanPreemptPod(victimInfo.GetPod()) {
+			potentialVictims = append(potentialVictims, victimInfo)
+		}
+	}
+	return potentialVictims
+}
+
+// queuePreemptEvaluator evaluates preemption for pods belonging to queues.
+type queuePreemptEvaluator struct {
+	queueMgr     *queue.Manager
+	pod          *corev1.Pod
+	queue        *queue.Queue
+	podPrio      int32
+	requestedRes alloc.Resources
+}
+
+// CanPodPreemptOthers returns whether the pod is allowed to preempt other pods.
+// This is based only on the configuration of the pod and its queue, not other queues or pods.
+func (qp queuePreemptEvaluator) CanPodPreemptOthers() bool {
+	if !pods.PolicyAllowsPreemption(qp.pod) {
+		return false
+	}
+
+	preemptionCfg := qp.queue.PreemptionConfig()
+
+	// Can q prempt at all?
+	if !preemptionCfg.Preempts.CanPreempt() {
+		return false
+	}
+
+	// Does q allow pod to preempt others at all?
+	if !preemptionCfg.Preempts.FromPods.Matches(labels.Set(qp.pod.Labels)) {
+		return false
+	}
+
+	return true
+}
+
+// CanPreemptPod returns whether preemptor can preempt victim.
+func (qp queuePreemptEvaluator) CanPreemptPod(victim *corev1.Pod) bool {
+	if victim == nil || qp.queue == nil || qp.queueMgr == nil {
+		return false
+	}
+
+	if !qp.CanPodPreemptOthers() {
+		return false
+	}
+
+	if corev1helpers.PodPriority(victim) >= qp.podPrio {
+		// Not a victim if it's same or higher priority than the preemptor.
+		// This is a hard requirement to prevent endless preemption loop.
+		return false
+	}
+
+	// Check if preemptor matches victim (egress / preempts rules).
+	// CanPreempt() and FromPods were already verified by CanPodPreemptOthers().
+	preemptorCfg := qp.queue.PreemptionConfig()
+	if !preemptorCfg.Preempts.ToPods.Matches(labels.Set(victim.Labels)) {
+		return false
+	}
+
+	// Check if victim matches preemptor (ingress / preemptedBy rules).
+	victimQ := qp.queueMgr.Get(victim)
+	if victimQ == nil {
+		return false
+	}
+
+	victimPreemptionCfg := victimQ.PreemptionConfig()
+	// Can victimQ be preempted at all?
+	if !victimPreemptionCfg.PreemptedBy.CanBePreempted() {
+		return false
+	}
+	// Does victimQ allow victim pod be preempted at all?
+	if !victimPreemptionCfg.PreemptedBy.ToPods.Matches(labels.Set(victim.Labels)) {
+		return false
+	}
+	// Can victimQ's pods be preempted by preemptor pod specifically?
+	if !victimPreemptionCfg.PreemptedBy.FromPods.Matches(labels.Set(qp.pod.Labels)) {
+		return false
+	}
+
+	return true
+}
+
+func (qp queuePreemptEvaluator) WouldBeOverMaxQuota() bool {
+	if qp.pod == nil || qp.queue == nil {
+		return false
+	}
+
+	return qp.queue.Quota().WouldPutOverMax(qp.requestedRes)
+}
+
+type vanillaPreemptEvaluator struct {
+	pod     *corev1.Pod
+	podPrio int32
+}
+
+func (vp vanillaPreemptEvaluator) CanPodPreemptOthers() bool {
+	return pods.PolicyAllowsPreemption(vp.pod)
+}
+
+func (vp vanillaPreemptEvaluator) CanPreemptPod(victim *corev1.Pod) bool {
+	if victim == nil {
+		return false
+	}
+
+	if !vp.CanPodPreemptOthers() {
+		return false
+	}
+
+	if corev1helpers.PodPriority(victim) >= vp.podPrio {
+		// Not a victim if it's same or higher priority than the preemptor.
+		// This is a hard requirement to prevent endless preemption loop.
+		return false
+	}
+
+	if pods.GetQueueName(victim) != "" {
+		// Not a victim for vanilla preemption path if it belongs to a queue.
+		return false
+	}
+
+	return true
+}
+
+func (vp vanillaPreemptEvaluator) WouldBeOverMaxQuota() bool {
+	return false
+}
+
+// noopPreemptEvaluator denies all preemption (e.g. nil pod or unresolved queue).
+type noopPreemptEvaluator struct{}
+
+func (noopPreemptEvaluator) CanPodPreemptOthers() bool        { return false }
+func (noopPreemptEvaluator) CanPreemptPod(*corev1.Pod) bool   { return false }
+func (noopPreemptEvaluator) WouldBeOverMaxQuota() bool        { return false }
