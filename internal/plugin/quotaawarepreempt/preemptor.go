@@ -158,6 +158,7 @@ func (p *preemptor) SelectVictimsOnNode(
 	state fwk.CycleState,
 	pod *corev1.Pod,
 	nodeInfo fwk.NodeInfo,
+	_ []*preemption.DomainVictim,
 	pdbs []*policyv1.PodDisruptionBudget,
 ) ([]*corev1.Pod, int, *fwk.Status) {
 	logger := p.logger.WithValues(

@@ -125,7 +125,7 @@ func NewSchedulerContext(ctx context.Context, k8sConfig *rest.Config) (*Schedule
 		return nil, err
 	}
 
-	infFactory := scheduler.NewInformerFactory(k8sClient, 0)
+	infFactory := scheduler.NewInformerFactory(k8sClient, 0, nil)
 	infFactory.Start(ctx.Done())
 	infFactory.WaitForCacheSync(ctx.Done())
 
