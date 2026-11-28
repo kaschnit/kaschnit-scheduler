@@ -203,9 +203,9 @@ bench: BENCHFLAGS := -bench=. -benchmem
 bench: $(GEN_STAMP) ## Run unit micro-benchmarks.
 	$(GO) test -tags=unit -run='^$$' $(BENCHFLAGS) ./...
 
-.PHONY: bench-perf
-bench-perf: BENCHFLAGS := -bench=. -benchmem
-bench-perf: $(GEN_STAMP) | $(LOCALBIN_DIR) ## Run scheduler performance benchmarks (envtest).
+.PHONY: bench-e2e
+bench-e2e: BENCHFLAGS := -bench=. -benchmem
+bench-e2e: $(GEN_STAMP) | $(LOCALBIN_DIR) ## Run scheduler performance benchmarks (envtest).
 	KUBEBUILDER_ASSETS="$(shell $(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN_DIR) -p path)" \
 	$(GO) test -tags=perf -run='^$$' $(BENCHFLAGS) ./test/perf/...
 
