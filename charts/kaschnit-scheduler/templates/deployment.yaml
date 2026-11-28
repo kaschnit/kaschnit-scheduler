@@ -42,7 +42,11 @@ spec:
         - --config={{ .Values.scheduler.configDir }}/scheduler-config.yaml
         - --secure-port={{ .Values.scheduler.port }}
         imagePullPolicy: {{ .Values.scheduler.image.pullPolicy }}
-        {{- if .Values.scheduler.probes.liveness.enabled }}
+        ports:
+        - name: https
+          containerPort: {{ .Values.scheduler.port }}
+          protocol: TCP
+        {{- if .Values.scheduler.probes.startup.enabled }}
         startupProbe:
           httpGet:
             path: /readyz

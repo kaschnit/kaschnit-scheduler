@@ -8,26 +8,29 @@ SHELL := /usr/bin/env bash
 GO ?= go
 KUBECTL ?= $(GO) tool k8s.io/kubernetes/cmd/kubectl
 KIND ?= $(GO) tool sigs.k8s.io/kind
-KWOK ?= $(GO) too
 GOLANGCI_LINT ?= $(GO) tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 KO ?= $(GO) tool github.com/google/ko
-KUBEBUILDER ?= $(GO) tool sigs.k8s.io/kubebuilder/v4
 CONTROLLER_GEN ?= $(GO) tool sigs.k8s.io/controller-tools/cmd/controller-gen
 CLIENT_GEN ?= $(GO) tool k8s.io/code-generator/cmd/client-gen
 LISTER_GEN ?= $(GO) tool k8s.io/code-generator/cmd/lister-gen
 INFORMER_GEN ?= $(GO) tool k8s.io/code-generator/cmd/informer-gen
 HELM ?= $(GO) tool helm.sh/helm/v4/cmd/helm
+KUBECONFORM ?= $(GO) tool github.com/yannh/kubeconform/cmd/kubeconform
+# Pinned via go run because kube-linter v0.8.3 imports autoscaling/v2beta1, removed in k8s.io/api v0.37.
+KUBE_LINTER ?= $(GO) run golang.stackrox.io/kube-linter/cmd/kube-linter@v0.8.3
 
-MODULE = $(shell $(GO) list -m)
+MODULE := $(shell $(GO) list -m)
 BUILD_TAGS := unit,e2e
 
 # KIND
-KIND_CLUSTER_NAME := "kind-scheduler-test"
+KIND_CLUSTER_NAME := kind-scheduler-test
 
 CMD := $(CURDIR)/cmd/scheduler
 
 ## Location for build artifacts
 BUILD_DIR := $(CURDIR)/build
+GEN_STAMP := $(BUILD_DIR)/.generated
+API_SRCS := $(shell find apis -name '*.go' ! -name 'zz_generated.*')
 
 # Binary
 LOCALBIN_DIR := $(CURDIR)/bin
@@ -38,6 +41,8 @@ IMG_TAR_FILE := $(IMG_DIR)/scheduler.tar
 
 # Helm
 CHART_DIR := $(CURDIR)/charts/kaschnit-scheduler
+HELM_BUILD_DIR := $(BUILD_DIR)/helm
+HELM_RENDERED_FILE := $(HELM_BUILD_DIR)/rendered.yaml
 
 $(BUILD_DIR):
 	mkdir -p "$(BUILD_DIR)"
@@ -47,6 +52,9 @@ $(LOCALBIN_DIR):
 
 $(IMG_DIR):
 	mkdir -p "$(IMG_DIR)"
+
+$(HELM_BUILD_DIR):
+	mkdir -p "$(HELM_BUILD_DIR)"
 
 ##@ General
 
@@ -62,8 +70,13 @@ clean: ## Clean up files.
 
 ##@ Development
 
+$(GEN_STAMP): $(API_SRCS) | $(BUILD_DIR)
+	@$(MAKE) generate
+	@touch $(GEN_STAMP)
+
 .PHONY: generate
-generate: generate-code generate-manifests ## Generate files.
+generate: generate-code generate-manifests | $(BUILD_DIR) ## Generate files.
+	@touch $(GEN_STAMP)
 
 .PHONY: generate-manifests
 generate-manifests: ## Generate Kubernetes manifests.
@@ -98,74 +111,95 @@ k8s-lister-gen: controller-gen-objects
 .PHONY: k8s-informer-gen
 k8s-informer-gen: controller-gen-objects k8s-client-gen k8s-lister-gen
 	$(INFORMER_GEN) \
-        --versioned-clientset-package $(MODULE)/client/clientset/scheduling \
-        --listers-package $(MODULE)/client/listers \
-        --output-dir ./client/informers \
-        --output-pkg $(MODULE)/client/informers \
-        ./apis/scheduling/v1
+		--versioned-clientset-package $(MODULE)/client/clientset/scheduling \
+		--listers-package $(MODULE)/client/listers \
+		--output-dir ./client/informers \
+		--output-pkg $(MODULE)/client/informers \
+		./apis/scheduling/v1
 
 .PHONY: check
-check: generate go-tidy-check go-fix-check lint test test-e2e # Run all automated checks.
+check: $(GEN_STAMP) go-tidy-check go-fix-check lint helm-lint test test-e2e ## Run all automated checks.
 
 .PHONY: fix
-fix: generate go-tidy go-fix lint-fix # Run all automated fixes.
+fix: $(GEN_STAMP) go-tidy go-fix lint-fix ## Run all automated fixes.
 
 .PHONY: go-tidy
-go-tidy: generate ## Tidy go.mod and go.sum.
+go-tidy: $(GEN_STAMP) ## Tidy go.mod and go.sum.
 	$(GO) mod tidy
 
 .PHONY: go-tidy-check
-go-tidy-check: generate ## Check if go.mod and go.sum are tidy.
+go-tidy-check: $(GEN_STAMP) ## Check if go.mod and go.sum are tidy.
 	$(GO) mod tidy --diff
 
 .PHONY: go-fix
-go-fix: generate ## Run go fix
+go-fix: $(GEN_STAMP) ## Run go fix.
 	$(GO) fix -tags=$(BUILD_TAGS) ./...
 
 .PHONY: go-fix-check
-go-fix-check: generate ## Check if go fix has any pending changes.
+go-fix-check: $(GEN_STAMP) ## Check if go fix has any pending changes.
 	$(GO) fix -tags=$(BUILD_TAGS) -diff ./...
 
 .PHONY: go-mod-download
-go-mod-download: generate ## Download dependencies from go.mod and go.sum.
+go-mod-download: ## Download dependencies from go.mod and go.sum.
 	$(GO) mod download
 
 .PHONY: install-deps
 install-deps: go-mod-download ## Install dependencies.
 
 .PHONY: lint
-lint: generate ## Run linters.
+lint: $(GEN_STAMP) ## Run linters.
 	$(GOLANGCI_LINT) run ./...
 
 .PHONY: lint-fix
-lint-fix: generate ## Run linters and perform fixes.
+lint-fix: $(GEN_STAMP) ## Run linters and perform fixes.
 	$(GOLANGCI_LINT) run --fix ./...
+
+.PHONY: helm-render
+helm-render: $(GEN_STAMP) | $(HELM_BUILD_DIR) ## Render the Helm chart manifests.
+	$(HELM) template kaschnit-scheduler $(CHART_DIR) \
+		--namespace kaschnit-scheduler \
+		> $(HELM_RENDERED_FILE)
+
+.PHONY: helm-kubeconform
+helm-kubeconform: helm-render ## Validate rendered Helm chart with kubeconform.
+	$(KUBECONFORM) -strict -summary -skip CustomResourceDefinition $(HELM_RENDERED_FILE)
+
+.PHONY: helm-kube-linter
+helm-kube-linter: helm-render ## Lint rendered Helm chart with kube-linter.
+	$(KUBE_LINTER) lint $(HELM_RENDERED_FILE)
+
+.PHONY: helm-lint
+helm-lint: helm-kubeconform helm-kube-linter ## Run Helm chart linting (helm lint, kubeconform, kube-linter).
+	$(HELM) lint $(CHART_DIR)
 
 .PHONY: test
 test: TESTFLAGS := -v -race
 test: TESTTARGET := ./...
-test: generate ## Run unit tests.
+test: $(GEN_STAMP) ## Run unit tests.
 	$(GO) test -tags=unit $(TESTFLAGS) $(TESTTARGET)
 
 .PHONY: test-e2e
 test-e2e: TESTFLAGS := -v -race -parallel 4
 test-e2e: TESTTARGET := ./test/e2e/...
-test-e2e: generate ## Run e2e tests.
+test-e2e: $(GEN_STAMP) ## Run e2e tests.
 	$(GO) test -tags=e2e $(TESTFLAGS) $(TESTTARGET)
+
+.PHONY: test-all
+test-all: test test-e2e ## Run unit and e2e tests.
 
 ##@ Build
 
 .PHONY: build
-build: generate $(LOCALBIN_DIR) ## Build manager binary.
+build: $(GEN_STAMP) | $(LOCALBIN_DIR) ## Build manager binary.
 	$(GO) build -o $(LOCALBIN_DIR)/scheduler $(CMD)
 
 .PHONY: run
-run: generate ## Run the scheduler.
+run: $(GEN_STAMP) ## Run the scheduler.
 	$(GO) run $(CMD)
 
 .PHONY: image
 image: PUSH := false
-image: generate $(IMG_DIR) ## Build an image and optionally push it.
+image: $(GEN_STAMP) | $(IMG_DIR) ## Build an image and optionally push it.
 	KO_DOCKER_REPO=kaschnit-scheduler \
 		$(KO) build \
 			--push=$(PUSH) \
@@ -184,7 +218,7 @@ kind-create: kind-delete ## Create a KIND cluster for testing.
 	$(KIND) create cluster --name "$(KIND_CLUSTER_NAME)"
 
 .PHONY: kind-deploy
-kind-deploy: generate image kind-create ## Deploy the scheduler to a KIND cluster for testing.
+kind-deploy: $(GEN_STAMP) image kind-create ## Deploy the scheduler to a KIND cluster for testing.
 	$(KIND) load image-archive $(IMG_TAR_FILE) --name "$(KIND_CLUSTER_NAME)"
 	$(HELM) install kaschnit-scheduler $(CHART_DIR) \
 		--values test/kind/values.yaml \
