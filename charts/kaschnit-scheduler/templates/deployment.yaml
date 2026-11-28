@@ -21,6 +21,15 @@ spec:
       priorityClassName: {{ .Values.scheduler.priorityClassName }}
       nodeSelector: {{- toYaml .Values.scheduler.nodeSelector | nindent 8 }}
       tolerations: {{- toYaml .Values.scheduler.tolerations | nindent 8 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  {{- include "kaschnit-scheduler.selectorLabels" . | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
       {{- if $topologySpreadConstraints := .Values.scheduler.topologySpreadConstraints }}
       topologySpreadConstraints:
       {{- range $constraint := $topologySpreadConstraints }}
