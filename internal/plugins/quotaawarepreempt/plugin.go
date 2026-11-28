@@ -9,6 +9,7 @@ import (
 	schedclients "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling"
 	schedinformers "github.com/kaschnit/kaschnit-scheduler/client/informers/externalversions"
 	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
+	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
 	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -161,9 +162,16 @@ func (plugin *Plugin) PreFilter(
 	// Ensure we wait to write the state until we have made all modifications.
 	defer writeQueueSnapshot(state, qSnapshot)
 
-	podQ := qSnapshot.QueueMgr.Get(pod)
-	if podQ == nil {
+	queueName := podutil.GetQueueName(pod)
+	if queueName == "" {
 		return nil, fwk.NewStatus(fwk.Success)
+	}
+
+	podQ := qSnapshot.QueueMgr.GetByName(queueName)
+	if podQ == nil {
+		logger.Info("Pod references non-existent queue", "queue", queueName)
+		return nil, fwk.NewStatus(fwk.UnschedulableAndUnresolvable,
+			fmt.Sprintf("Not eligible for scheduling because queue %q does not exist", queueName))
 	}
 
 	nodeList, err := plugin.fh.SnapshotSharedLister().NodeInfos().List()

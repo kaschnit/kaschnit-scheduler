@@ -154,7 +154,7 @@ func (syn *Synchronizer) addQueue(obj any) {
 			"preemptionSpec", queueObj.Spec.Preemption)
 	}
 
-	syn.queueMgr.Put(queueObj.Name,
+	syn.queueMgr.Update(queueObj.Name,
 		WithQuotaMax(alloc.FromResourceList(queueObj.Spec.Quota.Max)),
 		WithLabels(labels.Set(queueObj.Labels)),
 		WithPreemptionConfig(preemptionCfg))

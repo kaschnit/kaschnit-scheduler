@@ -43,6 +43,16 @@ func (h *Harness) ListPods(ctx context.Context) (*corev1.PodList, error) {
 	return h.k8sClient.CoreV1().Pods(h.Namespace).List(ctx, metav1.ListOptions{})
 }
 
+// UpdatePod updates a pod in the harness namespace.
+func (h *Harness) UpdatePod(t *testing.T, pod *corev1.Pod) *corev1.Pod {
+	t.Helper()
+
+	updated, err := h.k8sClient.CoreV1().Pods(h.Namespace).Update(t.Context(), pod, metav1.UpdateOptions{})
+	require.NoError(t, err, "failed to update pod %s", pod.Name)
+
+	return updated
+}
+
 func (h *Harness) deleteAllPods(ctx context.Context) error {
 	return h.k8sClient.CoreV1().Pods(h.Namespace).DeleteCollection(ctx,
 		metav1.DeleteOptions{

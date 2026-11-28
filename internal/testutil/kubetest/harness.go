@@ -18,6 +18,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/events"
+	"k8s.io/klog/v2"
 	kubeschedcfgv1 "k8s.io/kube-scheduler/config/v1"
 	"k8s.io/kubernetes/pkg/scheduler"
 	kubeschedcfgapi "k8s.io/kubernetes/pkg/scheduler/apis/config"
@@ -61,15 +62,18 @@ func NewHarness(t *testing.T, cluster *Cluster) *Harness {
 	require.NoError(t, err, "failed to create scheduling clientset")
 
 	infFactory := scheduler.NewInformerFactory(k8sClient, 0, nil)
-	infFactory.Start(ctx.Done())
-	infFactory.WaitForCacheSync(ctx.Done())
-
 	dynInfFactory := dynamicinformer.NewDynamicSharedInformerFactory(dynClient, 0)
-	dynInfFactory.Start(ctx.Done())
-	dynInfFactory.WaitForCacheSync(ctx.Done())
 
 	kubeScheduler, err := newKubeScheduler(ctx, restCfg, k8sClient, infFactory, dynInfFactory)
 	require.NoError(t, err, "failed to create kube-scheduler")
+
+	// Start informers after scheduler.New so all plugin-registered informers (including
+	// dynamic CRD informers from EventsToRegister) are started.
+	infFactory.Start(ctx.Done())
+	dynInfFactory.Start(ctx.Done())
+	dynInfFactory.WaitForCacheSync(ctx.Done())
+
+	kubeScheduler.SchedulingQueue.Run(klog.FromContext(ctx))
 
 	nsName := "test-" + string(uuid.NewUUID())
 	_, err = k8sClient.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
@@ -91,6 +95,7 @@ func NewHarness(t *testing.T, cluster *Cluster) *Harness {
 		defer cleanupCancel()
 
 		err := h.cleanUp(cleanupCtx)
+		kubeScheduler.SchedulingQueue.Close()
 		cancel()
 		if h.informerFactory != nil {
 			h.informerFactory.Shutdown()

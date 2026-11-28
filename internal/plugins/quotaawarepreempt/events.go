@@ -7,8 +7,12 @@ import (
 	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
 	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
 	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
+	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/klog/v2"
 	fwk "k8s.io/kube-scheduler/framework"
 )
@@ -98,7 +102,7 @@ func (plugin *Plugin) isSchedulableAfterTargetPodUpdate(
 }
 
 func (plugin *Plugin) isSchedulableAfterQueueChange(
-	_ klog.Logger,
+	logger klog.Logger,
 	pod *corev1.Pod,
 	oldObj, newObj any,
 ) (fwk.QueueingHint, error) {
@@ -126,6 +130,26 @@ func (plugin *Plugin) isSchedulableAfterQueueChange(
 
 		if oldMeta.GetGeneration() != 0 && oldMeta.GetGeneration() == newMeta.GetGeneration() {
 			return fwk.QueueSkip, nil
+		}
+	}
+
+	// Ensure queueMgr reflects this Queue before the pod is immediately re-evaluated in PreFilter,
+	// avoiding a race between kube-scheduler's dynamic informer and queue.Synchronizer's typed informer.
+	if plugin.queueMgr != nil {
+		if u, ok := newObj.(*unstructured.Unstructured); ok {
+			var queueObj schedv1.Queue
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &queueObj); err != nil {
+				logger.Error(err, "Failed to convert unstructured Queue in queueing hint", "queue", podQueue)
+			} else {
+				preemptionCfg, err := queue.NewPreemptionConfigFromSpec(queueObj.Spec.Preemption)
+				if err != nil {
+					logger.Error(err, "Invalid spec.preemption in queueing hint", "queue", podQueue)
+				}
+				plugin.queueMgr.Update(queueObj.Name,
+					queue.WithQuotaMax(alloc.FromResourceList(queueObj.Spec.Quota.Max)),
+					queue.WithLabels(labels.Set(queueObj.Labels)),
+					queue.WithPreemptionConfig(preemptionCfg))
+			}
 		}
 	}
 
