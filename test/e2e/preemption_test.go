@@ -16,12 +16,6 @@ import (
 
 // TODO: Additional e2e test suites and cases to add:
 //
-// - Suite: Enqueue / Requeue Behavior (events_test.go or within quota/scheduling suites)
-//   - Unschedulable pod is requeued when another pod in the same queue terminates/deletes
-//   - Unschedulable pod is requeued when a nominated pod in the same queue is deleted
-//   - Unschedulable pod is requeued when its own queue label or resource requests change
-//   - Unschedulable pod is requeued when its Queue spec changes, and is not needlessly churned by status updates
-//
 // - Suite: Preemption (preemption_test.go)
 //   - Inter-queue preemption:
 //     - For node capacity (preemptor fits in its own quota, preempts lower-priority pod in another queue)

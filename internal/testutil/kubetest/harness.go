@@ -119,6 +119,11 @@ func (h *Harness) ScheduleOne(t *testing.T) {
 	h.Scheduler.ScheduleOne(t.Context())
 }
 
+// K8sClient returns the underlying Kubernetes clientset for advanced subresource operations.
+func (h *Harness) K8sClient() *kubernetes.Clientset {
+	return h.k8sClient
+}
+
 func (h *Harness) cleanUp(ctx context.Context) error {
 	return errors.Join(
 		h.deleteAllPods(ctx),
