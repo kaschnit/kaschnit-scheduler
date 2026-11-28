@@ -198,6 +198,11 @@ test-e2e: $(GEN_STAMP) ## Run e2e tests.
 .PHONY: test-all
 test-all: test test-envtest test-e2e ## Run unit, envtest, and e2e tests.
 
+.PHONY: bench
+bench: BENCHFLAGS := -bench=. -benchmem
+bench: $(GEN_STAMP) ## Run unit micro-benchmarks.
+	$(GO) test -tags=unit -run='^$$' $(BENCHFLAGS) ./...
+
 .PHONY: bench-perf
 bench-perf: BENCHFLAGS := -bench=. -benchmem
 bench-perf: $(GEN_STAMP) | $(LOCALBIN_DIR) ## Run scheduler performance benchmarks (envtest).

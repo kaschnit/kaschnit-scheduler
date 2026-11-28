@@ -12,6 +12,7 @@ import (
 	"github.com/kaschnit/kaschnit-scheduler/internal/plugins/quotaawarepreempt"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/uuid"
@@ -85,6 +86,16 @@ func NewHarness(tb testing.TB, cluster *Cluster) *Harness {
 	}, metav1.CreateOptions{})
 	require.NoError(tb, err, "failed to create test namespace")
 
+	// Ensure the default ServiceAccount exists before tests create pods (avoids racing
+	// kube-controller-manager's serviceaccount controller on fresh namespaces).
+	_, err = k8sClient.CoreV1().ServiceAccounts(nsName).Create(ctx, &corev1.ServiceAccount{
+		Name:      "default",
+		Namespace: nsName,
+	}, metav1.CreateOptions{})
+	if err != nil && !apierrors.IsAlreadyExists(err) {
+		require.NoError(tb, err, "failed to create default serviceaccount")
+	}
+
 	h := &Harness{
 		Namespace:          nsName,
 		Scheduler:          kubeScheduler,
@@ -122,11 +133,6 @@ func (h *Harness) ScheduleOne(tb testing.TB) {
 // K8sClient returns the underlying Kubernetes clientset for advanced subresource operations.
 func (h *Harness) K8sClient() *kubernetes.Clientset {
 	return h.k8sClient
-}
-
-// InformerFactory returns the scheduler's shared informer factory.
-func (h *Harness) InformerFactory() informers.SharedInformerFactory {
-	return h.informerFactory
 }
 
 func (h *Harness) cleanUp(ctx context.Context) error {

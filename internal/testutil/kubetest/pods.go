@@ -2,13 +2,18 @@ package kubetest
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/uuid"
+	"k8s.io/client-go/tools/cache"
 )
 
 // CreatePod creates a pod in the harness namespace configured for the test scheduler.
@@ -98,5 +103,99 @@ func WithDummyContainer(requests corev1.ResourceList) PodOption {
 				Limits:   requests,
 			},
 		}}
+	}
+}
+
+// BoundPodTracker tracks bound pods in a [Harness] namespace via the pod informer.
+type BoundPodTracker struct {
+	mu      sync.Mutex
+	bound   map[types.UID]struct{}
+	count   atomic.Int64
+	target  int64
+	doneCh  chan struct{}
+	waiting bool
+}
+
+// WatchBoundPods registers a pod informer handler that tracks bound pods in the harness namespace.
+func (h *Harness) WatchBoundPods(tb testing.TB) *BoundPodTracker {
+	tb.Helper()
+
+	tracker := &BoundPodTracker{
+		bound: make(map[types.UID]struct{}),
+	}
+
+	podInformer := h.informerFactory.Core().V1().Pods().Informer()
+	reg, err := podInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc: func(obj any) {
+			if pod, ok := obj.(*corev1.Pod); ok && pod.Namespace == h.Namespace && pod.Spec.NodeName != "" {
+				tracker.recordBound(pod.UID)
+			}
+		},
+		UpdateFunc: func(_, newObj any) {
+			if pod, ok := newObj.(*corev1.Pod); ok && pod.Namespace == h.Namespace && pod.Spec.NodeName != "" {
+				tracker.recordBound(pod.UID)
+			}
+		},
+		DeleteFunc: func(obj any) {
+			if pod, ok := obj.(*corev1.Pod); ok && pod.Namespace == h.Namespace {
+				tracker.recordDeleted(pod.UID)
+			} else if d, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+				if pod, ok := d.Obj.(*corev1.Pod); ok && pod.Namespace == h.Namespace {
+					tracker.recordDeleted(pod.UID)
+				}
+			}
+		},
+	})
+	require.NoError(tb, err, "failed to register bound pod tracker")
+	tb.Cleanup(func() {
+		_ = podInformer.RemoveEventHandler(reg)
+	})
+
+	return tracker
+}
+
+func (t *BoundPodTracker) recordBound(uid types.UID) {
+	t.mu.Lock()
+	if _, exists := t.bound[uid]; !exists {
+		t.bound[uid] = struct{}{}
+		n := t.count.Add(1)
+		if t.waiting && n >= t.target {
+			close(t.doneCh)
+			t.waiting = false
+		}
+	}
+	t.mu.Unlock()
+}
+
+func (t *BoundPodTracker) recordDeleted(uid types.UID) {
+	t.mu.Lock()
+	if _, exists := t.bound[uid]; exists {
+		delete(t.bound, uid)
+		t.count.Add(-1)
+	}
+	t.mu.Unlock()
+}
+
+// WaitForBound blocks until at least want pods in the harness namespace are bound.
+func (t *BoundPodTracker) WaitForBound(tb testing.TB, want int) {
+	tb.Helper()
+
+	t.mu.Lock()
+	if int(t.count.Load()) >= want {
+		t.mu.Unlock()
+		return
+	}
+	ch := make(chan struct{})
+	t.target = int64(want)
+	t.doneCh = ch
+	t.waiting = true
+	t.mu.Unlock()
+
+	select {
+	case <-ch:
+	case <-time.After(120 * time.Second):
+		tb.Fatalf("timed out waiting for %d bound pods (got %d)", want, t.count.Load())
+	case <-tb.Context().Done():
+		tb.Fatalf("context cancelled waiting for %d bound pods: %v", want, tb.Context().Err())
 	}
 }

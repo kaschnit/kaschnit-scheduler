@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,101 +15,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
-	"k8s.io/client-go/tools/cache"
 )
-
-type boundPodTracker struct {
-	mu      sync.Mutex
-	bound   map[types.UID]struct{}
-	count   atomic.Int64
-	target  int64
-	doneCh  chan struct{}
-	waiting bool
-}
-
-func newBoundPodTracker(b *testing.B, h *kubetest.Harness) *boundPodTracker {
-	b.Helper()
-
-	tracker := &boundPodTracker{
-		bound: make(map[types.UID]struct{}),
-	}
-
-	podInformer := h.InformerFactory().Core().V1().Pods().Informer()
-	reg, err := podInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
-		AddFunc: func(obj any) {
-			if pod, ok := obj.(*corev1.Pod); ok && pod.Namespace == h.Namespace && pod.Spec.NodeName != "" {
-				tracker.recordBound(pod.UID)
-			}
-		},
-		UpdateFunc: func(_, newObj any) {
-			if pod, ok := newObj.(*corev1.Pod); ok && pod.Namespace == h.Namespace && pod.Spec.NodeName != "" {
-				tracker.recordBound(pod.UID)
-			}
-		},
-		DeleteFunc: func(obj any) {
-			if pod, ok := obj.(*corev1.Pod); ok && pod.Namespace == h.Namespace {
-				tracker.recordDeleted(pod.UID)
-			} else if d, ok := obj.(cache.DeletedFinalStateUnknown); ok {
-				if pod, ok := d.Obj.(*corev1.Pod); ok && pod.Namespace == h.Namespace {
-					tracker.recordDeleted(pod.UID)
-				}
-			}
-		},
-	})
-	require.NoError(b, err)
-	b.Cleanup(func() {
-		_ = podInformer.RemoveEventHandler(reg)
-	})
-
-	return tracker
-}
-
-func (t *boundPodTracker) recordBound(uid types.UID) {
-	t.mu.Lock()
-	if _, exists := t.bound[uid]; !exists {
-		t.bound[uid] = struct{}{}
-		n := t.count.Add(1)
-		if t.waiting && n >= t.target {
-			close(t.doneCh)
-			t.waiting = false
-		}
-	}
-	t.mu.Unlock()
-}
-
-func (t *boundPodTracker) recordDeleted(uid types.UID) {
-	t.mu.Lock()
-	if _, exists := t.bound[uid]; exists {
-		delete(t.bound, uid)
-		t.count.Add(-1)
-	}
-	t.mu.Unlock()
-}
-
-func (t *boundPodTracker) waitForBound(b *testing.B, ctx context.Context, want int) {
-	b.Helper()
-
-	t.mu.Lock()
-	if int(t.count.Load()) >= want {
-		t.mu.Unlock()
-		return
-	}
-	ch := make(chan struct{})
-	t.target = int64(want)
-	t.doneCh = ch
-	t.waiting = true
-	t.mu.Unlock()
-
-	select {
-	case <-ch:
-	case <-time.After(120 * time.Second):
-		b.Fatalf("timed out waiting for %d bound pods (got %d)", want, t.count.Load())
-	case <-ctx.Done():
-		b.Fatalf("context cancelled waiting for %d bound pods: %v", want, ctx.Err())
-	}
-}
 
 func createPodsParallel(b *testing.B, h *kubetest.Harness, count int, buildOpts func(i int) []kubetest.PodOption) {
 	b.Helper()
@@ -175,7 +81,7 @@ func BenchmarkSchedulePods(b *testing.B) {
 	for _, tc := range cases {
 		b.Run(tc.name, func(b *testing.B) {
 			h := kubetest.NewHarness(b, cluster)
-			tracker := newBoundPodTracker(b, h)
+			tracker := h.WatchBoundPods(b)
 
 			h.CreateReadyNodes(b, tc.numNodes, corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("32"),
@@ -221,7 +127,7 @@ func BenchmarkSchedulePods(b *testing.B) {
 				for range tc.batchSize {
 					h.ScheduleOne(b)
 				}
-				tracker.waitForBound(b, b.Context(), tc.batchSize)
+				tracker.WaitForBound(b, tc.batchSize)
 				totalElapsed += time.Since(start)
 				totalPodsScheduled += tc.batchSize
 				b.StopTimer()
@@ -247,7 +153,7 @@ func BenchmarkSchedulePreemption(b *testing.B) {
 	)
 
 	h := kubetest.NewHarness(b, cluster)
-	tracker := newBoundPodTracker(b, h)
+	tracker := h.WatchBoundPods(b)
 
 	h.CreatePriorityClasses(b,
 		kubetest.NewPC("perf-low", -100, false),
@@ -300,7 +206,7 @@ func BenchmarkSchedulePreemption(b *testing.B) {
 		for range numVictims {
 			h.ScheduleOne(b)
 		}
-		tracker.waitForBound(b, b.Context(), numVictims)
+		tracker.WaitForBound(b, numVictims)
 
 		createPodsParallel(b, h, numPreemptors, func(p int) []kubetest.PodOption {
 			return []kubetest.PodOption{

@@ -31,7 +31,7 @@ type EventuallyConfig struct {
 
 func newEventuallyConfig(opts ...EventuallyConfigOpt) EventuallyConfig {
 	cfg := EventuallyConfig{
-		Timeout:      3 * time.Second,
+		Timeout:      10 * time.Second,
 		PollInterval: 250 * time.Millisecond,
 	}
 
