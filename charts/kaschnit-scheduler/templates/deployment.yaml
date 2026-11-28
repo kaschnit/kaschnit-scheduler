@@ -12,6 +12,8 @@ spec:
   replicas: {{ .Values.scheduler.replicas }}
   template:
     metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/scheduler-config.yaml") . | sha256sum }}
       labels:
         {{- include "kaschnit-scheduler.selectorLabels" . | nindent 8 }}
     spec:

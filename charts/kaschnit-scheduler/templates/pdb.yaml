@@ -1,0 +1,14 @@
+{{- if gt (int .Values.scheduler.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "kaschnit-scheduler.fullname" . }}-scheduler
+  labels:
+    {{- include "kaschnit-scheduler.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "kaschnit-scheduler.selectorLabels" . | nindent 6 }}
+{{- end }}

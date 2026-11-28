@@ -10,7 +10,7 @@ data:
     kind: KubeSchedulerConfiguration
     leaderElection:
       leaderElect: true
-      resourceName: kaschnit-scheduler-scheduler
+      resourceName: {{ include "kaschnit-scheduler.fullname" . }}-scheduler
       resourceNamespace: {{ .Release.Namespace }}
       resourceLock: leases
     profiles:
