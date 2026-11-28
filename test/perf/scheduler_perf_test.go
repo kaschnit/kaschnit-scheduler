@@ -5,10 +5,12 @@ package perf_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr"
 	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
 	"github.com/kaschnit/kaschnit-scheduler/internal/testutil/kubetest"
 	"github.com/stretchr/testify/require"
@@ -16,7 +18,14 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/klog/v2"
 )
+
+func init() {
+	klog.LogToStderr(false)
+	klog.SetOutput(io.Discard)
+	klog.SetLogger(logr.Discard())
+}
 
 func createPodsParallel(b *testing.B, h *kubetest.Harness, count int, buildOpts func(i int) []kubetest.PodOption) {
 	b.Helper()
