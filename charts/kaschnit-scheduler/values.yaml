@@ -1,31 +1,59 @@
 ---
 scheduler:
+  # Scheduler profiles.
+  # Each key under `profiles` corresponds to the profile name.
+  # This means, for example, to use the kaschnit-scheduler profile to schedule a pod, set
+  # `schedulerName: kaschnit-scheduler` on the pod's spec.
   profiles:
+    # By default, one profile is created that enables all of this scheduler's plugins at the
+    # recommended extension points and to disable default plugins at extension points that conflict.
     kaschnit-scheduler:
       plugins:
         multiPoint:
           enabled:
+          # Enables QuotaAwarePreemption at all implemented extension points.
+          # The plugin may behave unexpectedly if you only enable some extension points; enabling it
+          # via MultiPoint rather than individual extension points is recommended.
           - name: QuotaAwarePreemption
           disabled:
+          # DefaultPreemption conflicts with QuotaAwarePreemption's preemption logic.
           - name: DefaultPreemption
+      # Configuration args for each specific plugin.
+      # By default, use the in-code defaults for all plugins.
+      # If a plugin is omitted entirely, or individual args are omitted for that plugin, the defaults
+      # for those args will be used.
       pluginConfig:
+        # See QuotaAwarePreemptionArgs in ../apis/config/v1/quota_aware_preemption_args.go.
+        # Explicit defaults are defined in ../apis/config/v1/defaults.go.
         quotaAwarePreemption:
           args: {}
+  # Number of scheduler pod replicas.
+  # Leader election is used for HA; more than one replica results in one pod being the leader
+  # and the remaining pods being hot standby replicas. Even with only 1 replica, leader election
+  # is enabled to allow scaling from 1 replica to N without multiple effective leaders during the scale-up.
   replicas: 1
+  # Scheduler's priority class.
   priorityClassName: "system-cluster-critical"
+  # Scheduler image to use.
   image:
     repository: "kaschnit-scheduler"
     tag: "development"
     pullPolicy: IfNotPresent
+  # Directory in which the scheduler config will be created and read from.
   configDir: /etc/kubernetes
+  # Scheduler's HTTP server port.
+  # This is used to serve health/readiness endpoints and metrics.
   port: 10259
+  # Scheduler resource requirements. 
   resources:
     requests:
-      cpu: 100m
-      memory: 100Mi
+      cpu: 500m
+      memory: 1Gi
     limits:
-      cpu: 100m
-      memory: 100Mi
+      cpu: 1000m
+      memory: 1Gi
+  # Scheduler pod security context.
+  # By default, scope permissions as narrowly as possible.
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 10001
@@ -33,6 +61,8 @@ scheduler:
     fsGroup: 10001
     seccompProfile:
       type: RuntimeDefault
+  # Scheduler container security context.
+  # By default, scope permissions as narrowly as possible.
   containerSecurityContext:
     privileged: false
     allowPrivilegeEscalation: false
@@ -40,13 +70,23 @@ scheduler:
     capabilities:
       drop:
       - ALL
+  # Scheduler pod's hostNetwork value.
+  # By default don't use the host network.
   hostNetwork: false
+  # Scheduler pod's nodeSelector value.
+  # By default don't select a node.
   nodeSelector: {}
+  # Scheduler pod's tolerations.
+  # By default tolerate any node.
   tolerations: []
+  # Scheduler pod topology spread.
+  # By default, pread the scheduler pods across nodes (best-effort).
   topologySpreadConstraints:
   - maxSkew: 1
     topologyKey: kubernetes.io/hostname
     whenUnsatisfiable: ScheduleAnyway
+  # Health probes.
+  # The chart configures what the health checks are based on what the scheduler provides.
   probes:
     startup:
       enabled: true
@@ -69,8 +109,11 @@ scheduler:
       timeoutSeconds: 3
       successThreshold: 1
       failureThreshold: 3
+# The service account to create and use for the scheduler.
 serviceAccount:
   name: ""
   annotations: {}
+  # The scheduler needs a token to interact with the Kubernetes API, so
+  # disabling automount is not recommended.
   automountToken: true
   imagePullSecrets: []

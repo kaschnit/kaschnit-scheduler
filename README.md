@@ -1,47 +1,55 @@
 # kaschnit-scheduler
 
-Writing a custom Kubernetes scheduler using the kube-scheduler framework.
+An out-of-tree kube-scheduler build using the [Scheduling Framework](https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/).
 
-This is not intended for production use, it's a toy project for fun and to help me
-learn and understand the kube-scheduler plugin framework.
+## Overview
 
-## Getting Started
+* Create `Queue` custom resources (`queues.scheduling.kaschnit.github.io`) that define quota and preemption configuration.
+* Assign a `Pod` to a `Queue` via the `scheduling.kaschnit.github.io/queue` pod label and target the scheduler profile via the pod's `spec.schedulerName` (`kaschnit-scheduler` by default in the Helm chart).
+* Quotas and preemption configurations are enforced on each pod at scheduling-time based on the `Queue` definition of the assigned pod.
+* Built against the Kubernetes version defined in [go.mod](./go.mod).
+
+## Features
+
+### Quotas
+
+* Configurable quotas per queue on any kind of resource:
+  * Vanilla resources such as `cpu`, `memory`, `pods`, and `ephemeral-storage`.
+  * Extended resources such as `nvidia.com/gpu`.
+* If a resource is not defined, the quota is implicitly the total available resource across the cluster.
+* Quotas act as a scheduling gate, not a pod creation gate. Pods referencing a non-existent `Queue` are held unschedulable (and cannot preempt) until that `Queue` is created.
+* Quota usage is reported per queue for observability. The effective quota max (e.g. reconciliation between defined quota and cluster capacity when they conflict) is also reported. This is managed by a queue controller whose leader is elected separately from the scheduler's leader.
+* Quota being exceeded can trigger preemption.
+
+
+### Preemption
+
+* Quota-aware - delete lower-priority pods from the same queue as a higher-priority pod to free up quota for the higher-priority pod.
+* Capacity-aware - delete lower-priority pods from any eligible queue to free up node capacity.
+* Queued vs. unqueued isolation - pods assigned to a queue cannot preempt pods without a queue, and unqueued pods cannot preempt queued pods.
+* Granular preemption - flexibly define which pods can preempt, which pods can be preempted, and who can preempt who, via standard label selectors.
+* Both-sides preemption consent - for pod A to preempt pod B, A's queue must opt-in to allow preempting B, and B's queue must opt-in to allow being preempted by pod A. This can work whether or not A and B share a queue.
+
+### Default Kube-Scheduler Behavior
+
+This scheduler maintains most default kube-scheduler behavior, disabling plugins whose behavior overlap in a conflicting way (e.g. `DefaultPreemption`). These conflicting plugins are disabled by default in the Helm chart; they can be enabled, but enabling them is not recommended, as it may lead to unexpected behavior.
+
+## Installing / Deploying
+
+The recommended installation is using the [Helm chart](./charts/kaschnit-scheduler/). See [values.yaml](./charts/kaschnit-scheduler/values.yaml) for available configurations and documentation on these configurations.
+
+This scheduler can be deployed in two ways:
+* Static pod (recommended, more difficult) - replace the control plane's default `kube-scheduler` static pods by using an image build for this scheduler's plugins. This tends to be difficult because it requires the necessary CRDs to exist before the scheduler starts; the difficulty is that the cluster is often not considered healthy by tooling until the scheduler starts (circular dependency between scheduler startup and CRD existence).
+* Separate deployment (easy) - An entirely separate deployment of `kube-scheduler`; deployed as "normal" pods rather than static pods. This may be necessary on managed Kubernetes clusters like Amazon EKS. This generally should work fine with minimal scheduling conflicts as long as the majority of pods opt in to using this scheduler's profile.
+
+
+## Development
 
 ### Prerequisites
-- go version v1.21+ (go toolchains support)
+- `go` version v1.21+ (minumum version for go toolchains support)
+- `make` command for running `Makefile` targets
+- `docker` command for running containerized scripts and tests
 
-### Run locally
+### Development Tasks
 
-Run `make kind-deploy`.
-
-#### Quota test
-
-Quotas configured in `KubeSchedulerConfiguration`. Each "queue" has a quota configured and the sum of pods in that queue cannot exceed quota.
-
-1. Run `make kind deploy`
-1. Run `kubectl create -f test/kind/pods/preemptor.yaml` to create a pod (can't be preempted)
-1. Run `kubectl create -f test/kind/pods/victim.yaml` to create another pod (can't preempt)
-
-Notice that `victim` pod is unschedulable due to quota exceeded.
-
-#### Preemption for quota test
-
-Preemption case: there is some capacity left, but a queue exceeds its quota. In this case, a preemptor submitted to that queue can be scheduled by preempting other pods in that same queue.
-
-1. Run `make kind deploy`
-1. Run `kubectl create -f test/kind/pods/victim.yaml` to create another pod (can be preempted)
-1. Run `kubectl create -f test/kind/pods/preemptor.yaml` to create a pod (is a preemptor)
-
-Notice that `preemptor` pod preempts `victim` because `preemptor` can't schedule to to quota.
-
-#### Preemption for capacity test
-
-Preemption case: a queue does not exceed its quota but there is no capacity left on nodes. In this case, a preemptor submitted to any queue can get be scheduled by preempting other pods in any queue (same queue or different queue).
-
-TODO
-
-#### Preemption for quota and capacity test
-
-Preemption case: there is no capacity left on cluster, and a queue exceeds its quota; and preempting only in the quota will not free enough resources. In this case, a preemptor submitted to that queue can be scheduled by preempting some pods in the same queue, and other pods in any queue (same queue or different queue).
-
-TODO
+Run `make help` to see all tasks for development. See [Makefile](./Makefile) for details.
