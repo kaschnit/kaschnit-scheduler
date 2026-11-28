@@ -19,6 +19,9 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 	scheme.AddKnownTypes(SchemeGroupVersion,
 		&QuotaAwarePreemptionArgs{},
 	)
+	scheme.AddTypeDefaultingFunc(&QuotaAwarePreemptionArgs{}, func(obj any) {
+		SetDefaults_QuotaAwarePreemptionArgs(obj.(*QuotaAwarePreemptionArgs))
+	})
 
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)
 	return nil

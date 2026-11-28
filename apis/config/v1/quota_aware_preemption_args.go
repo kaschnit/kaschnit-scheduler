@@ -2,6 +2,7 @@ package v1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	componentbaseconfigv1alpha1 "k8s.io/component-base/config/v1alpha1"
 )
 
 type PreemptionConfig struct {
@@ -12,13 +13,21 @@ type PreemptionConfig struct {
 	MaxCandidateNodes *int32 `json:"maxCandidateNodes,omitempty"`
 }
 
+type StatusControllerConfig struct {
+	// LeaderElection configures leader election for the queue status controller.
+	LeaderElection componentbaseconfigv1alpha1.LeaderElectionConfiguration `json:"leaderElection,omitempty"`
+}
+
 // +kubebuilder:object:root=true
 // +kubebuilder:skip
 
-// QuotaAwarePreemptionArgs holds arguments used to configure QuotaAwarePreemptio plugin.
+// QuotaAwarePreemptionArgs holds arguments used to configure QuotaAwarePreemption plugin.
 type QuotaAwarePreemptionArgs struct {
 	metav1.TypeMeta `json:",inline"`
 
 	// Preemption is the preemption config.
 	Preemption PreemptionConfig `json:"preemption,omitempty"`
+
+	// StatusController configures the queue status controller.
+	StatusController StatusControllerConfig `json:"statusController,omitempty"`
 }

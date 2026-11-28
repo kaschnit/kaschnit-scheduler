@@ -2,27 +2,21 @@ package queue
 
 import (
 	"context"
-	"encoding/json"
-	"time"
 
 	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
 	schedinformers "github.com/kaschnit/kaschnit-scheduler/client/informers/externalversions"
 	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
 	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/klog/v2"
 )
 
-// Synchronizer keeps the queue manager in sync with the cluster.
+// Synchronizer keeps a [Manager] in sync with cluster Queue and bound Pod state.
 type Synchronizer struct {
-	queueMgr     *Manager
-	queueUpdater schedv1QueueUpdater
-	resTracker   *alloc.ClusterResourceTracker
+	queueMgr *Manager
 }
 
 // NewSynchronizer creates a new [Synchronizer].
@@ -30,12 +24,10 @@ func NewSynchronizer(
 	ctx context.Context,
 	queueMgr *Manager,
 	informerFactory informers.SharedInformerFactory,
-	queueUpdater schedv1QueueUpdater,
 	schedInformerFactory schedinformers.SharedInformerFactory,
 ) (*Synchronizer, error) {
 	syn := Synchronizer{
-		queueMgr:     queueMgr,
-		queueUpdater: queueUpdater,
+		queueMgr: queueMgr,
 	}
 
 	queueInformer := schedInformerFactory.Scheduling().V1().Queues().Informer()
@@ -48,24 +40,12 @@ func NewSynchronizer(
 	}
 
 	schedInformerFactory.Start(ctx.Done())
-	schedInformerFactory.WaitForCacheSync(ctx.Done())
+	cache.WaitForCacheSync(ctx.Done(), queueInformer.HasSynced)
 
 	podInformer := informerFactory.Core().V1().Pods().Informer()
 	if _, err := podInformer.AddEventHandler(
 		cache.FilteringResourceEventHandler{
-			FilterFunc: func(obj any) bool {
-				switch t := obj.(type) {
-				case *corev1.Pod:
-					return len(t.Spec.NodeName) > 0
-				case cache.DeletedFinalStateUnknown:
-					if pod, ok := t.Obj.(*corev1.Pod); ok {
-						return len(pod.Spec.NodeName) > 0
-					}
-					return false
-				default:
-					return false
-				}
-			},
+			FilterFunc: isBoundPodObj,
 			Handler: cache.ResourceEventHandlerFuncs{
 				AddFunc:    syn.addPod,
 				UpdateFunc: syn.updatePod,
@@ -79,59 +59,23 @@ func NewSynchronizer(
 	informerFactory.Start(ctx.Done())
 	cache.WaitForCacheSync(ctx.Done(), podInformer.HasSynced)
 
-	resTracker, err := alloc.NewClusterResourceTracker(ctx, informerFactory)
-	if err != nil {
-		return nil, err
-	}
-
-	syn.resTracker = resTracker
-
-	go syn.statusUpdateLoop(ctx)
-
 	return &syn, nil
 }
 
-func (syn *Synchronizer) statusUpdateLoop(ctx context.Context) {
-	logger := klog.FromContext(ctx)
+func isBoundPodObj(obj any) bool {
+	pod, ok := unwrapObject[corev1.Pod](obj)
+	return ok && len(pod.Spec.NodeName) > 0
+}
 
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(5 * time.Second):
-			clusterTotalRes := syn.resTracker.GetTotal()
-
-			for q := range syn.queueMgr.QueueIter() {
-				statusPatch := schedv1.Queue{
-					Status: schedv1.QueueStatus{
-						Quota: schedv1.QuotaStatus{
-							EffectiveMax: clusterTotalRes.TakeMinExisting(q.Quota().Max()).ToResourceList(),
-							Used:         q.Quota().Used().ToResourceList(),
-						},
-					},
-				}
-
-				patchBytes, err := json.Marshal(statusPatch)
-				if err != nil {
-					logger.Error(err, "failed to convert status patch to bytes",
-						"statusPatch", statusPatch)
-					continue
-				}
-
-				if _, err := syn.queueUpdater.Patch(
-					ctx,
-					q.Name(),
-					types.MergePatchType,
-					patchBytes,
-					metav1.PatchOptions{},
-					"status",
-				); err != nil {
-					logger.Error(err, "failed to patch status",
-						"statusPatch", statusPatch)
-					continue
-				}
-			}
-		}
+func unwrapObject[T any](obj any) (*T, bool) {
+	switch t := obj.(type) {
+	case *T:
+		return t, t != nil
+	case cache.DeletedFinalStateUnknown:
+		v, ok := t.Obj.(*T)
+		return v, ok && v != nil
+	default:
+		return nil, false
 	}
 }
 
@@ -139,10 +83,11 @@ func (syn *Synchronizer) addQueue(obj any) {
 	ctx := context.Background()
 	logger := klog.FromContext(ctx)
 
-	queueObj, ok := obj.(*schedv1.Queue)
+	queueObj, ok := unwrapObject[schedv1.Queue](obj)
 	if !ok {
 		logger.Info("failed to handle queue added, got unexpected object",
 			"obj", obj)
+		return
 	}
 
 	logger.Info("handling queue added",
@@ -164,16 +109,18 @@ func (syn *Synchronizer) updateQueue(oldObj, newObj any) {
 	ctx := context.Background()
 	logger := klog.FromContext(ctx)
 
-	oldQueue, ok := oldObj.(*schedv1.Queue)
+	oldQueue, ok := unwrapObject[schedv1.Queue](oldObj)
 	if !ok {
-		logger.Info("failed to handle pod updated, got unexpected old object",
+		logger.Info("failed to handle queue updated, got unexpected old object",
 			"oldObj", oldObj)
+		return
 	}
 
-	newQueue, ok := newObj.(*schedv1.Queue)
+	newQueue, ok := unwrapObject[schedv1.Queue](newObj)
 	if !ok {
-		logger.Info("failed to handle pod updated, got unexpected new object",
+		logger.Info("failed to handle queue updated, got unexpected new object",
 			"newObj", newObj)
+		return
 	}
 
 	logger.Info("handling queue updated",
@@ -196,10 +143,11 @@ func (syn *Synchronizer) deleteQueue(obj any) {
 	ctx := context.Background()
 	logger := klog.FromContext(ctx)
 
-	queueObj, ok := obj.(*schedv1.Queue)
+	queueObj, ok := unwrapObject[schedv1.Queue](obj)
 	if !ok {
 		logger.Info("failed to handle queue deleted, got unexpected object",
 			"obj", obj)
+		return
 	}
 
 	logger.Info("handling queue deleted",
@@ -212,10 +160,15 @@ func (syn *Synchronizer) addPod(obj any) {
 	ctx := context.Background()
 	logger := klog.FromContext(ctx)
 
-	pod, ok := obj.(*corev1.Pod)
+	pod, ok := unwrapObject[corev1.Pod](obj)
 	if !ok {
 		logger.Info("failed to handle pod added, got unexpected object",
 			"obj", obj)
+		return
+	}
+
+	if podutil.IsTerminal(pod) {
+		return
 	}
 
 	if err := syn.queueMgr.AddPodIfNotPresent(pod); err != nil {
@@ -228,16 +181,18 @@ func (syn *Synchronizer) updatePod(oldObj, newObj any) {
 	ctx := context.Background()
 	logger := klog.FromContext(ctx)
 
-	oldPod, ok := oldObj.(*corev1.Pod)
+	oldPod, ok := unwrapObject[corev1.Pod](oldObj)
 	if !ok {
 		logger.Info("failed to handle pod updated, got unexpected old object",
 			"oldObj", oldObj)
+		return
 	}
 
-	newPod, ok := newObj.(*corev1.Pod)
+	newPod, ok := unwrapObject[corev1.Pod](newObj)
 	if !ok {
 		logger.Info("failed to handle pod updated, got unexpected new object",
 			"newObj", newObj)
+		return
 	}
 
 	if podutil.IsTerminal(oldPod) || podutil.IsNonTerminal(newPod) {
@@ -254,25 +209,15 @@ func (syn *Synchronizer) deletePod(obj any) {
 	ctx := context.Background()
 	logger := klog.FromContext(ctx)
 
-	pod, ok := obj.(*corev1.Pod)
+	pod, ok := unwrapObject[corev1.Pod](obj)
 	if !ok {
 		logger.Info("failed to handle pod deleted, got unexpected object",
 			"obj", obj)
+		return
 	}
 
 	if err := syn.queueMgr.DeletePodIfPresent(pod); err != nil {
 		logger.Error(err, "Failed to delete Pod from its associated quota",
 			"pod", klog.KObj(pod))
 	}
-}
-
-type schedv1QueueUpdater interface {
-	Patch(
-		ctx context.Context,
-		name string,
-		pt types.PatchType,
-		data []byte,
-		opts metav1.PatchOptions,
-		subresources ...string,
-	) (result *schedv1.Queue, err error)
 }

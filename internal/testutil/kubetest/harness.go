@@ -2,15 +2,18 @@ package kubetest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 
+	configv1 "github.com/kaschnit/kaschnit-scheduler/apis/config/v1"
 	schedulingclient "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling"
 	"github.com/kaschnit/kaschnit-scheduler/internal/plugins/quotaawarepreempt"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/dynamic/dynamicinformer"
@@ -18,6 +21,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/events"
+	componentbaseconfigv1alpha1 "k8s.io/component-base/config/v1alpha1"
 	"k8s.io/klog/v2"
 	kubeschedcfgv1 "k8s.io/kube-scheduler/config/v1"
 	"k8s.io/kubernetes/pkg/scheduler"
@@ -164,6 +168,17 @@ func newKubeScheduler(
 }
 
 func newKubeSchedulerConfig() (kubeschedcfgapi.KubeSchedulerConfiguration, error) {
+	pluginArgsBytes, err := json.Marshal(&configv1.QuotaAwarePreemptionArgs{
+		StatusController: configv1.StatusControllerConfig{
+			LeaderElection: componentbaseconfigv1alpha1.LeaderElectionConfiguration{
+				LeaderElect: new(false),
+			},
+		},
+	})
+	if err != nil {
+		return kubeschedcfgapi.KubeSchedulerConfiguration{}, err
+	}
+
 	return ToConfigAPIWithDefaults(kubeschedcfgv1.KubeSchedulerConfiguration{
 		APIVersion: kubeschedcfgv1.SchemeGroupVersion.String(),
 		Kind:       "KubeSchedulerConfiguration",
@@ -177,6 +192,14 @@ func newKubeSchedulerConfig() (kubeschedcfgapi.KubeSchedulerConfiguration, error
 						},
 						Disabled: []kubeschedcfgv1.Plugin{
 							{Name: defaultpreemption.Name},
+						},
+					},
+				},
+				PluginConfig: []kubeschedcfgv1.PluginConfig{
+					{
+						Name: quotaawarepreempt.PluginName,
+						Args: runtime.RawExtension{
+							Raw: pluginArgsBytes,
 						},
 					},
 				},

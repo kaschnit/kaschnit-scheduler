@@ -52,13 +52,12 @@ func PluginFactory(ctx context.Context, configuration runtime.Object, fh fwk.Han
 // Plugin is a kube-scheduler framework plugin for quota-aware preemption.
 type Plugin struct {
 	sync.RWMutex
-	queueMgr          *queue.Manager
-	queueSynchronizer *queue.Synchronizer
-	logger            klog.Logger
-	fh                fwk.Handle
-	fts               feature.Features
-	preemptExecutor   *preemption.Executor
-	args              configv1.QuotaAwarePreemptionArgs
+	queueMgr        *queue.Manager
+	logger          klog.Logger
+	fh              fwk.Handle
+	fts             feature.Features
+	preemptExecutor *preemption.Executor
+	args            configv1.QuotaAwarePreemptionArgs
 }
 
 // Validate plugin implementation so multipoint configuration works as expected.
@@ -81,6 +80,7 @@ func NewPlugin(ctx context.Context, rawArgs runtime.Object, fh fwk.Handle, fts f
 	if err := schedruntime.DecodeInto(rawArgs, &args); err != nil {
 		return nil, err
 	}
+	configv1.SetDefaults_QuotaAwarePreemptionArgs(&args)
 
 	logger.Info("Got args for plugin",
 		"args", args)
@@ -94,26 +94,50 @@ func NewPlugin(ctx context.Context, rawArgs runtime.Object, fh fwk.Handle, fts f
 		return nil, err
 	}
 
-	queueSynchronizer, err := queue.NewSynchronizer(
+	schedInformerFactory := schedinformers.NewSharedInformerFactory(schedClientset, 0)
+
+	if _, err := queue.NewSynchronizer(
 		ctx,
 		queueMgr,
 		fh.SharedInformerFactory(),
+		schedInformerFactory,
+	); err != nil {
+		return nil, err
+	}
+
+	logger.Info("Setting up queue status controller for plugin")
+	leCfg := args.StatusController.LeaderElection
+	statusController, err := queue.NewStatusController(
+		ctx,
+		queue.StatusControllerConfig{
+			LeaderElection: queue.StatusLeaderElectionConfig{
+				Enabled:        leCfg.LeaderElect != nil && *leCfg.LeaderElect,
+				LeaseName:      leCfg.ResourceName,
+				LeaseNamespace: leCfg.ResourceNamespace,
+				LeaseDuration:  leCfg.LeaseDuration.Duration,
+				RenewDeadline:  leCfg.RenewDeadline.Duration,
+				RetryPeriod:    leCfg.RetryPeriod.Duration,
+			},
+		},
+		fh.SharedInformerFactory(),
+		schedInformerFactory,
 		schedClientset.SchedulingV1().Queues(),
-		schedinformers.NewSharedInformerFactory(schedClientset, 0),
+		fh.ClientSet().CoordinationV1(),
 	)
 	if err != nil {
 		return nil, err
 	}
 
+	go statusController.Run(ctx)
+
 	logger.Info("Initialized plugin")
 	return &Plugin{
-		queueMgr:          queueMgr,
-		queueSynchronizer: queueSynchronizer,
-		logger:            logger,
-		fh:                fh,
-		fts:               fts,
-		preemptExecutor:   preemption.NewExecutor(fh, fts),
-		args:              args,
+		queueMgr:        queueMgr,
+		logger:          logger,
+		fh:              fh,
+		fts:             fts,
+		preemptExecutor: preemption.NewExecutor(fh, fts),
+		args:            args,
 	}, nil
 }
 
