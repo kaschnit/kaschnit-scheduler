@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	configv1 "github.com/kaschnit/kaschnit-scheduler/apis/config/v1"
+	"github.com/kaschnit/kaschnit-scheduler/apis/scheduling"
 	schedclients "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling"
 	schedinformers "github.com/kaschnit/kaschnit-scheduler/client/informers/externalversions"
 	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
@@ -24,9 +25,13 @@ import (
 	"k8s.io/kubernetes/pkg/scheduler/metrics"
 )
 
+// PluginName is the name of the scheduling plugin.
+const PluginName = "QuotaAwarePreemption"
+
+// Signer names.
 const (
-	// PluginName is the name of the scheduling plugin.
-	PluginName = "QuotaAwarePreemption"
+	// QueueSignerName is the name of the [fwk.SignFragment] key for the pod's queue.
+	QueueSignerName = "v1.Pod.Labels[" + scheduling.LabelKeyQueue + "]"
 )
 
 func Register(registry schedruntime.Registry) error {
@@ -68,6 +73,7 @@ var (
 	_ fwk.PostFilterPlugin    = (*Plugin)(nil)
 	_ fwk.ReservePlugin       = (*Plugin)(nil)
 	_ fwk.EnqueueExtensions   = (*Plugin)(nil)
+	_ fwk.SignPlugin          = (*Plugin)(nil)
 )
 
 // NewPlugin initializes a new [Plugin] and returns it.
@@ -144,6 +150,14 @@ func NewPlugin(ctx context.Context, rawArgs runtime.Object, fh fwk.Handle, fts f
 // Name returns name of the plugin.
 func (plugin *Plugin) Name() string {
 	return PluginName
+}
+
+// SignPod implements [framework.SignPlugin].
+func (plugin *Plugin) SignPod(_ context.Context, pod *corev1.Pod) ([]fwk.SignFragment, *fwk.Status) {
+	return []fwk.SignFragment{{
+		Key:   QueueSignerName,
+		Value: podutil.GetQueueName(pod),
+	}}, nil
 }
 
 // PreEnqueue implements [framework.PreEnqueuePlugin].
