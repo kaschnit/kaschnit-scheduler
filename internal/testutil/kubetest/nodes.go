@@ -63,6 +63,30 @@ func (h *Harness) GetNodeAllocatable(t *testing.T) map[string]corev1.ResourceLis
 	return result
 }
 
+// AddNodeResources adds capacity and allocatable resources to the specified node's status.
+func (h *Harness) AddNodeResources(t *testing.T, nodeName string, resources corev1.ResourceList) {
+	t.Helper()
+
+	ctx := t.Context()
+	nodeClient := h.k8sClient.CoreV1().Nodes()
+	node, err := nodeClient.Get(ctx, nodeName, metav1.GetOptions{})
+	require.NoError(t, err, "failed to get node %s", nodeName)
+
+	if node.Status.Capacity == nil {
+		node.Status.Capacity = make(corev1.ResourceList)
+	}
+	if node.Status.Allocatable == nil {
+		node.Status.Allocatable = make(corev1.ResourceList)
+	}
+	for name, qty := range resources {
+		node.Status.Capacity[name] = qty.DeepCopy()
+		node.Status.Allocatable[name] = qty.DeepCopy()
+	}
+
+	_, err = nodeClient.UpdateStatus(ctx, node, metav1.UpdateOptions{})
+	require.NoError(t, err, "failed to update node status %s", nodeName)
+}
+
 func (h *Harness) waitForNodesReady(ctx context.Context) error {
 	logger := klog.FromContext(ctx)
 	nodeClient := h.k8sClient.CoreV1().Nodes()

@@ -53,6 +53,26 @@ func (h *Harness) UpdatePod(t *testing.T, pod *corev1.Pod) *corev1.Pod {
 	return updated
 }
 
+// UpdatePodStatus updates a pod's status subresource in the harness namespace.
+func (h *Harness) UpdatePodStatus(t *testing.T, pod *corev1.Pod) *corev1.Pod {
+	t.Helper()
+
+	updated, err := h.k8sClient.CoreV1().Pods(h.Namespace).UpdateStatus(t.Context(), pod, metav1.UpdateOptions{})
+	require.NoError(t, err, "failed to update pod status %s", pod.Name)
+
+	return updated
+}
+
+// DeletePod deletes a pod by name in the harness namespace.
+func (h *Harness) DeletePod(t *testing.T, name string) {
+	t.Helper()
+
+	err := h.k8sClient.CoreV1().Pods(h.Namespace).Delete(t.Context(), name, metav1.DeleteOptions{
+		GracePeriodSeconds: new(int64(0)),
+	})
+	require.NoError(t, err, "failed to delete pod %s", name)
+}
+
 func (h *Harness) deleteAllPods(ctx context.Context) error {
 	return h.k8sClient.CoreV1().Pods(h.Namespace).DeleteCollection(ctx,
 		metav1.DeleteOptions{
@@ -71,9 +91,12 @@ func WithDummyContainer(requests corev1.ResourceList) PodOption {
 
 	return func(p *corev1.Pod) {
 		p.Spec.Containers = []corev1.Container{{
-			Name:      "test-container",
-			Image:     "fake-image",
-			Resources: corev1.ResourceRequirements{Requests: requests},
+			Name:  "test-container",
+			Image: "fake-image",
+			Resources: corev1.ResourceRequirements{
+				Requests: requests,
+				Limits:   requests,
+			},
 		}}
 	}
 }

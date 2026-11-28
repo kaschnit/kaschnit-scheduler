@@ -16,19 +16,6 @@ import (
 
 // TODO: Additional e2e test suites and cases to add:
 //
-// - Suite: Quota Accounting & Status (quota_test.go)
-//   - Gate scheduling when queue quota is full, then schedule once a running pod is deleted
-//   - Gate scheduling when queue quota is full, then schedule once a running pod completes (Succeeded/Failed)
-//   - Queue quota increased dynamically via spec.quota.max unblocks pending pods
-//   - Queue quota decreased below current usage leaves running pods intact and blocks new pods
-//   - Nominated pods count against quota for same- or lower-priority pods in the same queue,
-//     but do not block higher-priority pods in the same queue or pods in other queues
-//   - Unconstrained resources (e.g. quota only caps CPU, not memory) do not block scheduling
-//   - Extended resources (e.g. nvidia.com/gpu) counted and enforced in queue quota
-//   - Pod-count quota (`pods` resource) enforcement
-//   - Queue.Status.Quota.Used and EffectiveMax update end-to-end via NewPlugin's StatusController
-//     as pods are scheduled, preempted, and deleted (and with leader election enabled across 2 scheduler instances)
-//
 // - Suite: Enqueue / Requeue Behavior (events_test.go or within quota/scheduling suites)
 //   - Unschedulable pod is requeued when another pod in the same queue terminates/deletes
 //   - Unschedulable pod is requeued when a nominated pod in the same queue is deleted
