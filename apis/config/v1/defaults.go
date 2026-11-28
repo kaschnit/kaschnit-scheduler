@@ -6,7 +6,7 @@ import (
 
 const (
 	// DefaultStatusControllerLeaseName is the default Lease name for the queue status controller.
-	DefaultStatusControllerLeaseName = "kaschnit-scheduler-status"
+	DefaultStatusControllerLeaseName = "qsched-status"
 	// DefaultStatusControllerLeaseNamespace is the default Lease namespace for the queue status controller.
 	DefaultStatusControllerLeaseNamespace = "kube-system"
 )

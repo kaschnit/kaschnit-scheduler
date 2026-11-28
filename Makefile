@@ -44,7 +44,7 @@ IMG_DIR := $(BUILD_DIR)/image
 IMG_TAR_FILE := $(IMG_DIR)/scheduler.tar
 
 # Helm
-CHART_DIR := $(CURDIR)/charts/kaschnit-scheduler
+CHART_DIR := $(CURDIR)/charts/qsched
 HELM_BUILD_DIR := $(BUILD_DIR)/helm
 HELM_RENDERED_FILE := $(HELM_BUILD_DIR)/rendered.yaml
 
@@ -160,8 +160,8 @@ lint-fix: $(GEN_STAMP) ## Run linters and perform fixes.
 
 .PHONY: helm-render
 helm-render: $(GEN_STAMP) | $(HELM_BUILD_DIR) ## Render the Helm chart manifests.
-	$(HELM) template kaschnit-scheduler $(CHART_DIR) \
-		--namespace kaschnit-scheduler \
+	$(HELM) template qsched $(CHART_DIR) \
+		--namespace qsched \
 		> $(HELM_RENDERED_FILE)
 
 .PHONY: helm-kubeconform
@@ -222,7 +222,7 @@ run: $(GEN_STAMP) ## Run the scheduler.
 .PHONY: image
 image: PUSH := false
 image: $(GEN_STAMP) | $(IMG_DIR) ## Build an image and optionally push it.
-	KO_DOCKER_REPO=kaschnit-scheduler \
+	KO_DOCKER_REPO=qsched \
 		$(KO) build \
 			--push=$(PUSH) \
 			--platform=linux/$(shell $(GO) env GOARCH) \
@@ -242,8 +242,8 @@ kind-create: kind-delete ## Create a KIND cluster for testing.
 .PHONY: kind-deploy
 kind-deploy: $(GEN_STAMP) image kind-create ## Deploy the scheduler to a KIND cluster for testing.
 	$(KIND) load image-archive $(IMG_TAR_FILE) --name "$(KIND_CLUSTER_NAME)"
-	$(HELM) install kaschnit-scheduler $(CHART_DIR) \
+	$(HELM) install qsched $(CHART_DIR) \
 		--values test/kind/values.yaml \
-		--namespace kaschnit-scheduler \
+		--namespace qsched \
 		--create-namespace
 	$(KUBECTL) apply -f test/kind/base

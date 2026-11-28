@@ -3,7 +3,7 @@
 package v1
 
 import (
-	internalinterfaces "github.com/kaschnit/kaschnit-scheduler/client/informers/externalversions/internalinterfaces"
+	internalinterfaces "github.com/kaschnit/qsched/client/informers/externalversions/internalinterfaces"
 )
 
 // Interface provides access to all the informers in this group version.

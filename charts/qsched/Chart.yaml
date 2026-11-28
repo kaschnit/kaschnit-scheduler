@@ -1,7 +1,7 @@
 ---
 apiVersion: v2
-name: kaschnit-scheduler
-description: Deploys kaschnit-scheduler
+name: qsched
+description: Deploys qsched
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

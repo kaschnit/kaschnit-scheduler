@@ -1,4 +1,4 @@
-module github.com/kaschnit/kaschnit-scheduler
+module github.com/kaschnit/qsched
 
 go 1.27.4
 

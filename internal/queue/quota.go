@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"github.com/kaschnit/immut"
-	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
+	"github.com/kaschnit/qsched/internal/alloc"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 )

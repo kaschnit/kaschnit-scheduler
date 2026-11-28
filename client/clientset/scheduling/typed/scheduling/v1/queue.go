@@ -5,8 +5,8 @@ package v1
 import (
 	context "context"
 
-	schedulingv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
-	scheme "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling/scheme"
+	schedulingv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
+	scheme "github.com/kaschnit/qsched/client/clientset/scheduling/scheme"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	types "k8s.io/apimachinery/pkg/types"
 	watch "k8s.io/apimachinery/pkg/watch"

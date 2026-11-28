@@ -5,8 +5,8 @@ package v1
 import (
 	http "net/http"
 
-	schedulingv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
-	scheme "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling/scheme"
+	schedulingv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
+	scheme "github.com/kaschnit/qsched/client/clientset/scheduling/scheme"
 	rest "k8s.io/client-go/rest"
 )
 

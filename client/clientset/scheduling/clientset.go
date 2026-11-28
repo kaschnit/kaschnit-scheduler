@@ -6,7 +6,7 @@ import (
 	fmt "fmt"
 	http "net/http"
 
-	schedulingv1 "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling/typed/scheduling/v1"
+	schedulingv1 "github.com/kaschnit/qsched/client/clientset/scheduling/typed/scheduling/v1"
 	discovery "k8s.io/client-go/discovery"
 	rest "k8s.io/client-go/rest"
 	flowcontrol "k8s.io/client-go/util/flowcontrol"

@@ -5,8 +5,8 @@ package podutil_test
 import (
 	"testing"
 
-	"github.com/kaschnit/kaschnit-scheduler/apis/scheduling"
-	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
+	"github.com/kaschnit/qsched/apis/scheduling"
+	"github.com/kaschnit/qsched/internal/podutil"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 )

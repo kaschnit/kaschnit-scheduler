@@ -1,10 +1,10 @@
 // +kwrapper:package=gate
 // +kubebuilder:object:generate=true
-// +groupName=scheduling.kaschnit.github.io
+// +groupName=scheduling.qsched.io
 package v1
 
 import (
-	"github.com/kaschnit/kaschnit-scheduler/apis/scheduling"
+	"github.com/kaschnit/qsched/apis/scheduling"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
+	"github.com/kaschnit/qsched/internal/queue"
 	fwk "k8s.io/kube-scheduler/framework"
 )
 

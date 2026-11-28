@@ -1,9 +1,9 @@
 package quotaawarepreempt
 
 import (
-	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
-	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
-	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
+	"github.com/kaschnit/qsched/internal/alloc"
+	"github.com/kaschnit/qsched/internal/podutil"
+	"github.com/kaschnit/qsched/internal/queue"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	corev1helpers "k8s.io/component-helpers/scheduling/corev1"

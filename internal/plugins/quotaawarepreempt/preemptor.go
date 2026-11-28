@@ -6,9 +6,9 @@ import (
 	"math/rand/v2"
 	"slices"
 
-	configv1 "github.com/kaschnit/kaschnit-scheduler/apis/config/v1"
-	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
-	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
+	configv1 "github.com/kaschnit/qsched/apis/config/v1"
+	"github.com/kaschnit/qsched/internal/alloc"
+	"github.com/kaschnit/qsched/internal/podutil"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	corev1helpers "k8s.io/component-helpers/scheduling/corev1"

@@ -5,7 +5,7 @@ package alloc_test
 import (
 	"testing"
 
-	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
+	"github.com/kaschnit/qsched/internal/alloc"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"

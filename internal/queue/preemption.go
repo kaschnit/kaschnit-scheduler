@@ -3,7 +3,7 @@ package queue
 import (
 	"errors"
 
-	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
+	schedv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
 )
 
 // NewPreemptionConfigFromSpec converts the API preemption spec to [PreemptionConfig].

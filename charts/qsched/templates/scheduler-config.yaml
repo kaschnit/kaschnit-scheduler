@@ -2,7 +2,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "kaschnit-scheduler.fullname" . }}-config
+  name: {{ include "qsched.fullname" . }}-config
 data:
   scheduler-config.yaml: |
     ---
@@ -10,7 +10,7 @@ data:
     kind: KubeSchedulerConfiguration
     leaderElection:
       leaderElect: true
-      resourceName: {{ include "kaschnit-scheduler.fullname" . }}-scheduler
+      resourceName: {{ include "qsched.fullname" . }}-scheduler
       resourceNamespace: {{ .Release.Namespace }}
       resourceLock: leases
     profiles:
@@ -29,7 +29,7 @@ data:
           statusController:
             leaderElection:
               leaderElect: true
-              resourceName: {{ include "kaschnit-scheduler.fullname" $ }}-status
+              resourceName: {{ include "qsched.fullname" $ }}-status
               resourceNamespace: {{ $.Release.Namespace }}
               resourceLock: leases
         {{- else }}

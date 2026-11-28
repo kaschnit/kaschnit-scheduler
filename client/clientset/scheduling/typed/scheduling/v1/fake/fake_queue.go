@@ -3,8 +3,8 @@
 package fake
 
 import (
-	v1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
-	schedulingv1 "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling/typed/scheduling/v1"
+	v1 "github.com/kaschnit/qsched/apis/scheduling/v1"
+	schedulingv1 "github.com/kaschnit/qsched/client/clientset/scheduling/typed/scheduling/v1"
 	gentype "k8s.io/client-go/gentype"
 )
 

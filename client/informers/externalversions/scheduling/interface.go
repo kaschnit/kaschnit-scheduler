@@ -3,8 +3,8 @@
 package scheduling
 
 import (
-	internalinterfaces "github.com/kaschnit/kaschnit-scheduler/client/informers/externalversions/internalinterfaces"
-	v1 "github.com/kaschnit/kaschnit-scheduler/client/informers/externalversions/scheduling/v1"
+	internalinterfaces "github.com/kaschnit/qsched/client/informers/externalversions/internalinterfaces"
+	v1 "github.com/kaschnit/qsched/client/informers/externalversions/scheduling/v1"
 )
 
 // Interface provides access to each of this group's versions.

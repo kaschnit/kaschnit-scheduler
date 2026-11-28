@@ -4,10 +4,10 @@ kind: Pod
 metadata:
   name: nginx-victim
   labels:
-    scheduling.kaschnit.github.io/queue: "tenant-a"
-    scheduling.kaschnit.github.io/victim: "true"
+    scheduling.qsched.io/queue: "tenant-a"
+    scheduling.qsched.io/victim: "true"
 spec:
-  schedulerName: kaschnit-scheduler
+  schedulerName: qsched
   priorityClassName: "medium"
   containers:
   - name: nginx

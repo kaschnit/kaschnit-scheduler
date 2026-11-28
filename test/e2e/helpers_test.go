@@ -3,7 +3,7 @@
 package e2e_test
 
 import (
-	schedulingv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
+	schedulingv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )

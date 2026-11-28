@@ -1,7 +1,7 @@
 {{/*
 Expand the name of the chart.
 */}}
-{{- define "kaschnit-scheduler.name" -}}
+{{- define "qsched.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
@@ -10,7 +10,7 @@ Create a default fully qualified app name.
 We truncate at 63 chars because some Kubernetes name fields are limited to this (by the DNS naming spec).
 If release name contains chart name it will be used as a full name.
 */}}
-{{- define "kaschnit-scheduler.fullname" -}}
+{{- define "qsched.fullname" -}}
 {{- if .Values.fullnameOverride }}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
 {{- else }}
@@ -26,16 +26,16 @@ If release name contains chart name it will be used as a full name.
 {{/*
 Create chart name and version as used by the chart label.
 */}}
-{{- define "kaschnit-scheduler.chart" -}}
+{{- define "qsched.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
 Common labels
 */}}
-{{- define "kaschnit-scheduler.labels" -}}
-helm.sh/chart: {{ include "kaschnit-scheduler.chart" . }}
-{{ include "kaschnit-scheduler.selectorLabels" . }}
+{{- define "qsched.labels" -}}
+helm.sh/chart: {{ include "qsched.chart" . }}
+{{ include "qsched.selectorLabels" . }}
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
@@ -45,8 +45,8 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{/*
 Selector labels
 */}}
-{{- define "kaschnit-scheduler.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "kaschnit-scheduler.name" . }}
+{{- define "qsched.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "qsched.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: scheduler
 {{- end }}
@@ -54,8 +54,8 @@ app.kubernetes.io/component: scheduler
 {{/*
 Create the name of the service account to use
 */}}
-{{- define "kaschnit-scheduler.serviceAccountName" -}}
-{{- $default := (include "kaschnit-scheduler.fullname" .) }}
+{{- define "qsched.serviceAccountName" -}}
+{{- $default := (include "qsched.fullname" .) }}
 {{- with .Values.serviceAccount }}
 {{- if .create }}
 {{- default $default .name }}

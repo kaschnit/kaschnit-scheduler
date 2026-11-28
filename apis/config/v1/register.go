@@ -1,9 +1,9 @@
 // +kubebuilder:object:generate=true
-// +groupName=config.scheduling.kaschnit.github.io
+// +groupName=config.scheduling.qsched.io
 package v1
 
 import (
-	"github.com/kaschnit/kaschnit-scheduler/apis/config"
+	"github.com/kaschnit/qsched/apis/config"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"

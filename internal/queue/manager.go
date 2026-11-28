@@ -7,7 +7,7 @@ import (
 	"maps"
 	"sync"
 
-	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
+	"github.com/kaschnit/qsched/internal/podutil"
 
 	corev1 "k8s.io/api/core/v1"
 )

@@ -1,7 +1,7 @@
 package podutil
 
 import (
-	"github.com/kaschnit/kaschnit-scheduler/apis/scheduling"
+	"github.com/kaschnit/qsched/apis/scheduling"
 	corev1 "k8s.io/api/core/v1"
 )
 

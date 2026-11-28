@@ -3,7 +3,7 @@
 package v1
 
 import (
-	schedulingv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
+	schedulingv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
 	labels "k8s.io/apimachinery/pkg/labels"
 	listers "k8s.io/client-go/listers"
 	cache "k8s.io/client-go/tools/cache"

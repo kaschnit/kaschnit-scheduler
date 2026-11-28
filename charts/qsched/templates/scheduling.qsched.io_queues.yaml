@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
-  name: queues.scheduling.kaschnit.github.io
+  name: queues.scheduling.qsched.io
 spec:
-  group: scheduling.kaschnit.github.io
+  group: scheduling.qsched.io
   names:
     kind: Queue
     listKind: QueueList

@@ -1,11 +1,11 @@
-# kaschnit-scheduler
+# qsched
 
 An out-of-tree kube-scheduler build using the [Scheduling Framework](https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/).
 
 ## Overview
 
-* Create `Queue` custom resources (`queues.scheduling.kaschnit.github.io`) that define quota and preemption configuration.
-* Assign a `Pod` to a `Queue` via the `scheduling.kaschnit.github.io/queue` pod label and target the scheduler profile via the pod's `spec.schedulerName` (`kaschnit-scheduler` by default in the Helm chart).
+* Create `Queue` custom resources (`queues.scheduling.qsched.io`) that define quota and preemption configuration.
+* Assign a `Pod` to a `Queue` via the `scheduling.qsched.io/queue` pod label and target the scheduler profile via the pod's `spec.schedulerName` (`qsched` by default in the Helm chart).
 * Quotas and preemption configurations are enforced on each pod at scheduling-time based on the `Queue` definition of the assigned pod.
 * Built against the Kubernetes version defined in [go.mod](./go.mod).
 
@@ -36,7 +36,7 @@ This scheduler maintains most default kube-scheduler behavior, disabling plugins
 
 ## Installing / Deploying
 
-The recommended installation is using the [Helm chart](./charts/kaschnit-scheduler/). See [values.yaml](./charts/kaschnit-scheduler/values.yaml) for available configurations and documentation on these configurations.
+The recommended installation is using the [Helm chart](./charts/qsched/). See [values.yaml](./charts/qsched/values.yaml) for available configurations and documentation on these configurations.
 
 This scheduler can be deployed in two ways:
 * Static pod (recommended, more difficult) - replace the control plane's default `kube-scheduler` static pods by using an image build for this scheduler's plugins. This tends to be difficult because it requires the necessary CRDs to exist before the scheduler starts; the difficulty is that the cluster is often not considered healthy by tooling until the scheduler starts (circular dependency between scheduler startup and CRD existence).

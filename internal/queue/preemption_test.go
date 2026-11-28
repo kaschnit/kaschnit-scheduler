@@ -5,8 +5,8 @@ package queue_test
 import (
 	"testing"
 
-	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
-	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
+	schedv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
+	"github.com/kaschnit/qsched/internal/queue"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"

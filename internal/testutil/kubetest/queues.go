@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	schedulingv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
+	schedulingv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )

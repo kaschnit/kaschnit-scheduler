@@ -2,22 +2,22 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "kaschnit-scheduler.fullname" . }}-scheduler
+  name: {{ include "qsched.fullname" . }}-scheduler
   labels:
-    {{- include "kaschnit-scheduler.labels" . | nindent 6 }}
+    {{- include "qsched.labels" . | nindent 6 }}
 spec:
   selector:
     matchLabels:
-      {{- include "kaschnit-scheduler.selectorLabels" . | nindent 6 }}
+      {{- include "qsched.selectorLabels" . | nindent 6 }}
   replicas: {{ .Values.scheduler.replicas }}
   template:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/scheduler-config.yaml") . | sha256sum }}
       labels:
-        {{- include "kaschnit-scheduler.selectorLabels" . | nindent 8 }}
+        {{- include "qsched.selectorLabels" . | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "kaschnit-scheduler.serviceAccountName" . }}
+      serviceAccountName: {{ include "qsched.serviceAccountName" . }}
       priorityClassName: {{ .Values.scheduler.priorityClassName }}
       nodeSelector: {{- toYaml .Values.scheduler.nodeSelector | nindent 8 }}
       tolerations: {{- toYaml .Values.scheduler.tolerations | nindent 8 }}
@@ -28,7 +28,7 @@ spec:
             podAffinityTerm:
               labelSelector:
                 matchLabels:
-                  {{- include "kaschnit-scheduler.selectorLabels" . | nindent 18 }}
+                  {{- include "qsched.selectorLabels" . | nindent 18 }}
               topologyKey: kubernetes.io/hostname
       {{- if $topologySpreadConstraints := .Values.scheduler.topologySpreadConstraints }}
       topologySpreadConstraints:
@@ -41,7 +41,7 @@ spec:
           {{- toYaml $constraint.labelSelector | nindent 10 }}
           {{- else }}
           matchLabels:
-            {{- include "kaschnit-scheduler.selectorLabels" $ | nindent 12 }}
+            {{- include "qsched.selectorLabels" $ | nindent 12 }}
           {{- end }}
       {{- end }}
       {{- end }}
@@ -104,4 +104,4 @@ spec:
       volumes:
       - name: scheduler-config
         configMap:
-          name: {{ include "kaschnit-scheduler.fullname" . }}-config
+          name: {{ include "qsched.fullname" . }}-config

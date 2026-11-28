@@ -1,5 +1,5 @@
 ---
-apiVersion: scheduling.kaschnit.github.io/v1
+apiVersion: scheduling.qsched.io/v1
 kind: Queue
 metadata:
   name: tenant-a
@@ -11,7 +11,7 @@ spec:
   preemption:
     victimQueues: {}
 ---
-apiVersion: scheduling.kaschnit.github.io/v1
+apiVersion: scheduling.qsched.io/v1
 kind: Queue
 metadata:
   name: tenant-b

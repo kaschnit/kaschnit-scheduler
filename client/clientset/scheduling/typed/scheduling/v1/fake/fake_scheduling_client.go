@@ -3,7 +3,7 @@
 package fake
 
 import (
-	v1 "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling/typed/scheduling/v1"
+	v1 "github.com/kaschnit/qsched/client/clientset/scheduling/typed/scheduling/v1"
 	rest "k8s.io/client-go/rest"
 	testing "k8s.io/client-go/testing"
 )

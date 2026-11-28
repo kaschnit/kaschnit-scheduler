@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/kaschnit/kaschnit-scheduler/internal/plugins/quotaawarepreempt"
+	"github.com/kaschnit/qsched/internal/plugins/quotaawarepreempt"
 	"k8s.io/component-base/cli"
 	"k8s.io/kubernetes/cmd/kube-scheduler/app"
 )

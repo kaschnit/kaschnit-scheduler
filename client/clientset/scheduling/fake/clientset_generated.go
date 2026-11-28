@@ -3,9 +3,9 @@
 package fake
 
 import (
-	clientset "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling"
-	schedulingv1 "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling/typed/scheduling/v1"
-	fakeschedulingv1 "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling/typed/scheduling/v1/fake"
+	clientset "github.com/kaschnit/qsched/client/clientset/scheduling"
+	schedulingv1 "github.com/kaschnit/qsched/client/clientset/scheduling/typed/scheduling/v1"
+	fakeschedulingv1 "github.com/kaschnit/qsched/client/clientset/scheduling/typed/scheduling/v1/fake"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/watch"

@@ -2,7 +2,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "kaschnit-scheduler.fullname" . }}-scheduler-leader-election
+  name: {{ include "qsched.fullname" . }}-scheduler-leader-election
 rules:
   - apiGroups: ["coordination.k8s.io", ""]
     resources: ["leases", "endpoints"]
@@ -10,21 +10,21 @@ rules:
   - apiGroups: ["coordination.k8s.io", ""]
     resources: ["leases", "endpoints"]
     resourceNames:
-    - {{ include "kaschnit-scheduler.fullname" . }}-scheduler
-    - {{ include "kaschnit-scheduler.fullname" . }}-status
+    - {{ include "qsched.fullname" . }}-scheduler
+    - {{ include "qsched.fullname" . }}-status
     verbs: ["get", "update", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "kaschnit-scheduler.fullname" . }}-scheduler-leader-election
+  name: {{ include "qsched.fullname" . }}-scheduler-leader-election
   labels:
-    {{- include "kaschnit-scheduler.labels" . | nindent 4 }}
+    {{- include "qsched.labels" . | nindent 4 }}
 subjects:
 - kind: ServiceAccount
-  name: {{ include "kaschnit-scheduler.serviceAccountName" . }}
+  name: {{ include "qsched.serviceAccountName" . }}
   namespace: {{ .Release.Namespace }}
 roleRef:
   kind: Role
-  name: {{ include "kaschnit-scheduler.fullname" . }}-scheduler-leader-election
+  name: {{ include "qsched.fullname" . }}-scheduler-leader-election
   apiGroup: rbac.authorization.k8s.io

@@ -4,10 +4,10 @@ kind: Pod
 metadata:
   name: nginx-preemptor
   labels:
-    scheduling.kaschnit.github.io/queue: "tenant-a"
-    scheduling.kaschnit.github.io/preemptor: "true"
+    scheduling.qsched.io/queue: "tenant-a"
+    scheduling.qsched.io/preemptor: "true"
 spec:
-  schedulerName: kaschnit-scheduler
+  schedulerName: qsched
   priorityClassName: "high"
   containers:
   - name: nginx

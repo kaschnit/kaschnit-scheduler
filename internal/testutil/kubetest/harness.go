@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	configv1 "github.com/kaschnit/kaschnit-scheduler/apis/config/v1"
-	schedulingclient "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling"
-	"github.com/kaschnit/kaschnit-scheduler/internal/plugins/quotaawarepreempt"
+	configv1 "github.com/kaschnit/qsched/apis/config/v1"
+	schedulingclient "github.com/kaschnit/qsched/client/clientset/scheduling"
+	"github.com/kaschnit/qsched/internal/plugins/quotaawarepreempt"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -36,7 +36,7 @@ import (
 // This allows writing helper functions to build pods and the scheduler without wiring
 // through the scheduler name to be used. The name itself does not really matter; its
 // purpose is just to match up a pod to a scheduling profile.
-const SchedulerName = "kaschnit-scheduler"
+const SchedulerName = "qsched"
 
 // Harness manages an isolated test namespace, an in-process kube-scheduler instance,
 // and resource helpers for a single test case against a shared [Cluster].

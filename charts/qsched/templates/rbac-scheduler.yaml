@@ -2,7 +2,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "kaschnit-scheduler.fullname" . }}-scheduler
+  name: {{ include "qsched.fullname" . }}-scheduler
 rules:
   # Pod Binding & Lifecycle
   - apiGroups: [""]
@@ -62,21 +62,21 @@ rules:
     verbs: ["create"]
 
   # Queue custom resources
-  - apiGroups: ["scheduling.kaschnit.github.io"]
+  - apiGroups: ["scheduling.qsched.io"]
     resources: ["queues", "queues/status"]
     verbs: ["get", "list", "watch", "update", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "kaschnit-scheduler.fullname" . }}-scheduler
+  name: {{ include "qsched.fullname" . }}-scheduler
   labels:
-    {{- include "kaschnit-scheduler.labels" . | nindent 4 }}
+    {{- include "qsched.labels" . | nindent 4 }}
 subjects:
 - kind: ServiceAccount
-  name: {{ include "kaschnit-scheduler.serviceAccountName" . }}
+  name: {{ include "qsched.serviceAccountName" . }}
   namespace: {{ .Release.Namespace }}
 roleRef:
   kind: ClusterRole
-  name: {{ include "kaschnit-scheduler.fullname" . }}-scheduler
+  name: {{ include "qsched.fullname" . }}-scheduler
   apiGroup: rbac.authorization.k8s.io

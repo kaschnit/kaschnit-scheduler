@@ -103,7 +103,7 @@ func queueCRDPath(tb testing.TB) string {
 	require.True(tb, ok, "failed to locate repository root")
 
 	rootDir := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(thisFile))))
-	return filepath.Join(rootDir, "charts", "kaschnit-scheduler", "templates", "scheduling.kaschnit.github.io_queues.yaml")
+	return filepath.Join(rootDir, "charts", "qsched", "templates", "scheduling.qsched.io_queues.yaml")
 }
 
 func installCRDs(tb testing.TB, ctx context.Context, restCfg *rest.Config) {

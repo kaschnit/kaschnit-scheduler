@@ -5,7 +5,7 @@ package internalinterfaces
 import (
 	time "time"
 
-	scheduling "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling"
+	scheduling "github.com/kaschnit/qsched/client/clientset/scheduling"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
 	cache "k8s.io/client-go/tools/cache"

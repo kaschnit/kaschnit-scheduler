@@ -5,9 +5,9 @@ package queue_test
 import (
 	"testing"
 
-	"github.com/kaschnit/kaschnit-scheduler/apis/scheduling"
-	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
-	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
+	"github.com/kaschnit/qsched/apis/scheduling"
+	"github.com/kaschnit/qsched/internal/alloc"
+	"github.com/kaschnit/qsched/internal/queue"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"

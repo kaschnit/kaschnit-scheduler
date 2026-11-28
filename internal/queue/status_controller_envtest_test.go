@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kaschnit/kaschnit-scheduler/apis/scheduling"
-	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
-	schedclients "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling"
-	schedinformers "github.com/kaschnit/kaschnit-scheduler/client/informers/externalversions"
-	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
-	"github.com/kaschnit/kaschnit-scheduler/internal/queue"
+	"github.com/kaschnit/qsched/apis/scheduling"
+	schedv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
+	schedclients "github.com/kaschnit/qsched/client/clientset/scheduling"
+	schedinformers "github.com/kaschnit/qsched/client/informers/externalversions"
+	"github.com/kaschnit/qsched/internal/alloc"
+	"github.com/kaschnit/qsched/internal/queue"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -37,7 +37,7 @@ func startStatusEnvTest(t *testing.T) *rest.Config {
 	env := &envtest.Environment{
 		CRDInstallOptions: envtest.CRDInstallOptions{
 			Paths: []string{
-				filepath.Join(rootDir, "charts", "kaschnit-scheduler", "templates", "scheduling.kaschnit.github.io_queues.yaml"),
+				filepath.Join(rootDir, "charts", "qsched", "templates", "scheduling.qsched.io_queues.yaml"),
 			},
 		},
 	}

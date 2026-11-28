@@ -2,12 +2,12 @@
 scheduler:
   # Scheduler profiles.
   # Each key under `profiles` corresponds to the profile name.
-  # This means, for example, to use the kaschnit-scheduler profile to schedule a pod, set
-  # `schedulerName: kaschnit-scheduler` on the pod's spec.
+  # This means, for example, to use the qsched profile to schedule a pod, set
+  # `schedulerName: qsched` on the pod's spec.
   profiles:
     # By default, one profile is created that enables all of this scheduler's plugins at the
     # recommended extension points and to disable default plugins at extension points that conflict.
-    kaschnit-scheduler:
+    qsched:
       plugins:
         multiPoint:
           enabled:
@@ -36,7 +36,7 @@ scheduler:
   priorityClassName: "system-cluster-critical"
   # Scheduler image to use.
   image:
-    repository: "kaschnit-scheduler"
+    repository: "qsched"
     tag: "development"
     pullPolicy: IfNotPresent
   # Directory in which the scheduler config will be created and read from.

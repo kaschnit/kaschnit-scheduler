@@ -3,10 +3,10 @@ package queue
 import (
 	"context"
 
-	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
-	schedinformers "github.com/kaschnit/kaschnit-scheduler/client/informers/externalversions"
-	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
-	"github.com/kaschnit/kaschnit-scheduler/internal/podutil"
+	schedv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
+	schedinformers "github.com/kaschnit/qsched/client/informers/externalversions"
+	"github.com/kaschnit/qsched/internal/alloc"
+	"github.com/kaschnit/qsched/internal/podutil"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/informers"

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
-	schedv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
-	"github.com/kaschnit/kaschnit-scheduler/internal/testutil/kubetest"
+	schedv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
+	"github.com/kaschnit/qsched/internal/testutil/kubetest"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"

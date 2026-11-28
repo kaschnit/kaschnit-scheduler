@@ -5,7 +5,7 @@ package quotaawarepreempt_test
 import (
 	"testing"
 
-	"github.com/kaschnit/kaschnit-scheduler/internal/plugins/quotaawarepreempt"
+	"github.com/kaschnit/qsched/internal/plugins/quotaawarepreempt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"

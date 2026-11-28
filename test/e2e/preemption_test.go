@@ -5,9 +5,9 @@ package e2e_test
 import (
 	"testing"
 
-	schedulingv1 "github.com/kaschnit/kaschnit-scheduler/apis/scheduling/v1"
-	"github.com/kaschnit/kaschnit-scheduler/internal/testutil/kassert"
-	"github.com/kaschnit/kaschnit-scheduler/internal/testutil/kubetest"
+	schedulingv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
+	"github.com/kaschnit/qsched/internal/testutil/kassert"
+	"github.com/kaschnit/qsched/internal/testutil/kubetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"

@@ -3,7 +3,7 @@ package queue
 import (
 	"sync"
 
-	"github.com/kaschnit/kaschnit-scheduler/internal/alloc"
+	"github.com/kaschnit/qsched/internal/alloc"
 	"k8s.io/apimachinery/pkg/labels"
 )
 

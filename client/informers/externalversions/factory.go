@@ -8,9 +8,9 @@ import (
 	sync "sync"
 	time "time"
 
-	scheduling "github.com/kaschnit/kaschnit-scheduler/client/clientset/scheduling"
-	internalinterfaces "github.com/kaschnit/kaschnit-scheduler/client/informers/externalversions/internalinterfaces"
-	externalversionsscheduling "github.com/kaschnit/kaschnit-scheduler/client/informers/externalversions/scheduling"
+	scheduling "github.com/kaschnit/qsched/client/clientset/scheduling"
+	internalinterfaces "github.com/kaschnit/qsched/client/informers/externalversions/internalinterfaces"
+	externalversionsscheduling "github.com/kaschnit/qsched/client/informers/externalversions/scheduling"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
 	schema "k8s.io/apimachinery/pkg/runtime/schema"
