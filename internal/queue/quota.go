@@ -157,7 +157,17 @@ func (q *Quota) WouldPutOverMax(request alloc.Resources) bool {
 	q.lock.RLock()
 	defer q.lock.RUnlock()
 
-	return q.used.Plus(request).AnyGreaterIntersecting(q.max)
+	for name, maxQty := range q.max {
+		sum := q.used[name].DeepCopy()
+		if reqQty, ok := request[name]; ok {
+			sum.Add(reqQty)
+		}
+		if sum.Cmp(maxQty) > 0 {
+			return true
+		}
+	}
+
+	return false
 }
 
 // Clone clones the [Quota].

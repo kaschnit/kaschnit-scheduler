@@ -197,7 +197,7 @@ func (sc *StatusController) registerEventHandlers(
 			if !okOld || !okNew {
 				return
 			}
-			if alloc.FromNodeAllocatable(oldNode).Equal(alloc.FromNodeAllocatable(newNode)) {
+			if alloc.ResourceListsEqual(oldNode.Status.Allocatable, newNode.Status.Allocatable) {
 				return
 			}
 			sc.markAllDirty()

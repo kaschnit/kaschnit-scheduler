@@ -82,7 +82,7 @@ func (tracker *ClusterResourceTracker) updateNode(oldObj, newObj any) {
 		"oldNode", klog.KObj(oldNode),
 		"newNode", klog.KObj(newNode))
 
-	if !FromNodeAllocatable(oldNode).Equal(FromNodeAllocatable(newNode)) {
+	if !ResourceListsEqual(oldNode.Status.Allocatable, newNode.Status.Allocatable) {
 		tracker.counter.Put(newNode)
 	}
 }

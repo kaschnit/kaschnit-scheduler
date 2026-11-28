@@ -180,16 +180,18 @@ func (plugin *Plugin) PreFilter(
 		"pod", klog.KObj(pod))
 	logger.V(5).Info("Running PreFilter")
 
+	queueName := podutil.GetQueueName(pod)
+	if queueName == "" {
+		// Still write an empty snapshot so PostFilter (vanilla preemption) can read CycleState.
+		writeQueueSnapshot(state, newQueueSnapshotState(nil))
+		return nil, fwk.NewStatus(fwk.Success)
+	}
+
 	requestedRes := alloc.FromPodReq(pod)
 	qSnapshot := newQueueSnapshotState(plugin.queueMgr)
 	// Defer because below code may modify the snapshot's queueMgr.
 	// Ensure we wait to write the state until we have made all modifications.
 	defer writeQueueSnapshot(state, qSnapshot)
-
-	queueName := podutil.GetQueueName(pod)
-	if queueName == "" {
-		return nil, fwk.NewStatus(fwk.Success)
-	}
 
 	podQ := qSnapshot.QueueMgr.GetByName(queueName)
 	if podQ == nil {

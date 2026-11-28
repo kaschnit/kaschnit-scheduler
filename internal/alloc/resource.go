@@ -414,6 +414,22 @@ func (r Resources) String() string {
 	return sb.String()
 }
 
+// ResourceListsEqual reports whether two [corev1.ResourceList] maps have the same keys and equal quantities.
+func ResourceListsEqual(a, b corev1.ResourceList) bool {
+	if len(a) != len(b) {
+		return false
+	}
+
+	for name, qa := range a {
+		qb, ok := b[name]
+		if !ok || !qa.Equal(qb) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func getResNames(resources ...Resources) sets.Set[ResourceName] {
 	names := make(sets.Set[ResourceName])
 	for _, res := range resources {
