@@ -17,7 +17,7 @@ import (
 func TestQuota(t *testing.T) {
 	t.Parallel()
 
-	cluster := kubetest.StartCluster(t)
+	cluster := kubetest.StartKWOKCluster(t)
 
 	t.Run("Gate scheduling when quota is full, then schedule once running pod is deleted", func(t *testing.T) {
 		h := kubetest.NewHarness(t, cluster)

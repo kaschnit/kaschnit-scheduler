@@ -10,13 +10,13 @@ import (
 )
 
 // CreateQueues creates the given Queue resources in the cluster.
-func (h *Harness) CreateQueues(t *testing.T, queues ...*schedulingv1.Queue) {
-	t.Helper()
+func (h *Harness) CreateQueues(tb testing.TB, queues ...*schedulingv1.Queue) {
+	tb.Helper()
 
 	qClient := h.schedulingClient.SchedulingV1().Queues()
 	for _, q := range queues {
-		_, err := qClient.Create(t.Context(), q, metav1.CreateOptions{})
-		require.NoError(t, err, "failed to create queue %s", q.Name)
+		_, err := qClient.Create(tb.Context(), q, metav1.CreateOptions{})
+		require.NoError(tb, err, "failed to create queue %s", q.Name)
 	}
 }
 
@@ -26,11 +26,11 @@ func (h *Harness) GetQueue(ctx context.Context, name string) (*schedulingv1.Queu
 }
 
 // UpdateQueue updates a Queue resource.
-func (h *Harness) UpdateQueue(t *testing.T, q *schedulingv1.Queue) *schedulingv1.Queue {
-	t.Helper()
+func (h *Harness) UpdateQueue(tb testing.TB, q *schedulingv1.Queue) *schedulingv1.Queue {
+	tb.Helper()
 
-	updated, err := h.schedulingClient.SchedulingV1().Queues().Update(t.Context(), q, metav1.UpdateOptions{})
-	require.NoError(t, err, "failed to update queue %s", q.Name)
+	updated, err := h.schedulingClient.SchedulingV1().Queues().Update(tb.Context(), q, metav1.UpdateOptions{})
+	require.NoError(tb, err, "failed to update queue %s", q.Name)
 
 	return updated
 }

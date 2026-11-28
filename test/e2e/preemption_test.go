@@ -18,42 +18,42 @@ import (
 //
 // - Suite: Preemption (preemption_test.go)
 //   - Inter-queue preemption:
-//     - For node capacity (preemptor fits in its own quota, preempts lower-priority pod in another queue)
-//     - Does NOT preempt another queue when preemptor is over its own quota (freeing another queue won't free own quota)
-//     - Combined capacity + quota (preempts own-queue pod for quota and/or other-queue pod for capacity on same node)
+//   - For node capacity (preemptor fits in its own quota, preempts lower-priority pod in another queue)
+//   - Does NOT preempt another queue when preemptor is over its own quota (freeing another queue won't free own quota)
+//   - Combined capacity + quota (preempts own-queue pod for quota and/or other-queue pod for capacity on same node)
 //   - Multiple victims for one preemptor:
-//     - Intra-queue, inter-queue, and mixed victims; reprieval keeps highest-priority unnecessary victims
-//     - Multiple victims needed for node capacity vs quota vs both
+//   - Intra-queue, inter-queue, and mixed victims; reprieval keeps highest-priority unnecessary victims
+//   - Multiple victims needed for node capacity vs quota vs both
 //   - Preemption rules (spec.preemption.preempts & preemptedBy):
-//     - Both egress (Preempts FromPods/ToPods) and ingress (PreemptedBy FromPods/ToPods) must match
-//     - Asymmetric rules: preemptor allows preempting victim, but victim queue's PreemptedBy denies (no preemption)
-//     - Asymmetric rules: victim allows being preempted, but preemptor queue's Preempts denies (no preemption)
-//     - Label-scoped FromPods/ToPods selectors (only matching subset of pods can preempt / be preempted)
-//     - Dynamic update of Queue spec.preemption rules takes effect for subsequent scheduling cycles
+//   - Both egress (Preempts FromPods/ToPods) and ingress (PreemptedBy FromPods/ToPods) must match
+//   - Asymmetric rules: preemptor allows preempting victim, but victim queue's PreemptedBy denies (no preemption)
+//   - Asymmetric rules: victim allows being preempted, but preemptor queue's Preempts denies (no preemption)
+//   - Label-scoped FromPods/ToPods selectors (only matching subset of pods can preempt / be preempted)
+//   - Dynamic update of Queue spec.preemption rules takes effect for subsequent scheduling cycles
 //   - Priority & PriorityClass interaction:
-//     - Same- or higher-priority pods are never preempted even when rules match
-//     - PriorityClass.preemptionPolicy=Never prevents preemption even when queue rules allow it
+//   - Same- or higher-priority pods are never preempted even when rules match
+//   - PriorityClass.preemptionPolicy=Never prevents preemption even when queue rules allow it
 //   - Vanilla (unqueued) preemption isolation:
-//     - Unqueued high-priority pod can preempt unqueued lower-priority pod for capacity
-//     - Unqueued pod cannot preempt queued pod
-//     - Queued pod cannot preempt unqueued pod
+//   - Unqueued high-priority pod can preempt unqueued lower-priority pod for capacity
+//   - Unqueued pod cannot preempt queued pod
+//   - Queued pod cannot preempt unqueued pod
 //   - PodDisruptionBudget (PDB) interaction:
-//     - Prefers non-PDB-violating victims over PDB-violating victims during reprieval
-//     - Still preempts PDB-violating victim if required and no non-violating candidate exists
+//   - Prefers non-PDB-violating victims over PDB-violating victims during reprieval
+//   - Still preempts PDB-violating victim if required and no non-violating candidate exists
 //   - Terminating victims & nomination stability:
-//     - Pod with nominated node waits for terminating lower-priority victim in same queue instead of double-preempting
-//     - Pod with nominated node still over quota does not wait solely for a terminating pod in a different queue
-//     - Pod re-preempts on a different node if its nominated node becomes UnschedulableAndUnresolvable (e.g. cordoned)
+//   - Pod with nominated node waits for terminating lower-priority victim in same queue instead of double-preempting
+//   - Pod with nominated node still over quota does not wait solely for a terminating pod in a different queue
+//   - Pod re-preempts on a different node if its nominated node becomes UnschedulableAndUnresolvable (e.g. cordoned)
 //   - Node constraints & filters:
-//     - Interaction with taints/tolerations, node selectors, and node/pod affinity (only considers feasible nodes)
+//   - Interaction with taints/tolerations, node selectors, and node/pod affinity (only considers feasible nodes)
 //   - Multi-dimensional & extended resources:
-//     - Extended resources (e.g. GPU) preemption for capacity and quota
-//     - Preempt pod consuming resources X and Y when preemptor only requests X
-//     - Preempt pod consuming resources X and Y when preemptor requests X and Z (only succeeds if Z fits too)
+//   - Extended resources (e.g. GPU) preemption for capacity and quota
+//   - Preempt pod consuming resources X and Y when preemptor only requests X
+//   - Preempt pod consuming resources X and Y when preemptor requests X and Z (only succeeds if Z fits too)
 func TestPreemption(t *testing.T) {
 	t.Parallel()
 
-	cluster := kubetest.StartCluster(t)
+	cluster := kubetest.StartKWOKCluster(t)
 
 	t.Run("Preempt one in same queue for capacity", func(t *testing.T) {
 		h := kubetest.NewHarness(t, cluster)

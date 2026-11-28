@@ -22,7 +22,7 @@ import (
 func TestEnqueue(t *testing.T) {
 	t.Parallel()
 
-	cluster := kubetest.StartCluster(t)
+	cluster := kubetest.StartKWOKCluster(t)
 
 	t.Run("Unschedulable pod is requeued when a pod in the same queue deletes", func(t *testing.T) {
 		h := kubetest.NewHarness(t, cluster)

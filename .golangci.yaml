@@ -5,3 +5,4 @@ run:
     - unit
     - envtest
     - e2e
+    - perf

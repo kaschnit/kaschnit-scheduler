@@ -17,24 +17,24 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/yaml"
 )
 
 // DefaultKWOKClusterImage is the all-in-one KWOK cluster image (etcd + apiserver + controller-manager + kwok).
 const DefaultKWOKClusterImage = "registry.k8s.io/kwok/cluster:v0.8.0-k8s.v1.36.1"
 
-// Cluster represents a running containerized KWOK Kubernetes cluster.
+// Cluster represents a running test Kubernetes cluster.
 type Cluster struct {
-	container testcontainers.Container
-	restCfg   *rest.Config
+	restCfg *rest.Config
 }
 
-// StartCluster starts a containerized KWOK cluster via testcontainers, installs the scheduler CRDs,
-// and registers automatic container cleanup with t.Cleanup.
-func StartCluster(t *testing.T) *Cluster {
-	t.Helper()
+// StartKWOKCluster starts a containerized KWOK cluster via testcontainers, installs the scheduler CRDs,
+// and registers automatic container cleanup with tb.Cleanup.
+func StartKWOKCluster(tb testing.TB) *Cluster {
+	tb.Helper()
 
-	ctx := t.Context()
+	ctx := tb.Context()
 
 	ctr, err := testcontainers.Run(
 		ctx,
@@ -46,11 +46,11 @@ func StartCluster(t *testing.T) *Cluster {
 				WithStartupTimeout(60*time.Second),
 		),
 	)
-	testcontainers.CleanupContainer(t, ctr)
-	require.NoError(t, err, "failed to start KWOK cluster container")
+	testcontainers.CleanupContainer(tb, ctr)
+	require.NoError(tb, err, "failed to start KWOK cluster container")
 
 	endpoint, err := ctr.PortEndpoint(ctx, "8080/tcp", "http")
-	require.NoError(t, err, "failed to resolve KWOK cluster API endpoint")
+	require.NoError(tb, err, "failed to resolve KWOK cluster API endpoint")
 
 	restCfg := &rest.Config{
 		Host:  endpoint,
@@ -58,11 +58,36 @@ func StartCluster(t *testing.T) *Cluster {
 		Burst: 200,
 	}
 
-	installCRDs(t, ctx, restCfg)
+	installCRDs(tb, ctx, restCfg)
 
 	return &Cluster{
-		container: ctr,
-		restCfg:   restCfg,
+		restCfg: restCfg,
+	}
+}
+
+// StartEnvTestCluster starts an in-process envtest apiserver+etcd with the scheduler CRDs installed,
+// and registers automatic shutdown with tb.Cleanup.
+func StartEnvTestCluster(tb testing.TB) *Cluster {
+	tb.Helper()
+
+	env := &envtest.Environment{
+		CRDInstallOptions: envtest.CRDInstallOptions{
+			Paths: []string{queueCRDPath(tb)},
+		},
+	}
+
+	cfg, err := env.Start()
+	require.NoError(tb, err, "failed to start envtest")
+	tb.Cleanup(func() {
+		require.NoError(tb, env.Stop(), "failed to stop envtest")
+	})
+
+	restCfg := rest.CopyConfig(cfg)
+	restCfg.QPS = -1
+	restCfg.Burst = 10000
+
+	return &Cluster{
+		restCfg: restCfg,
 	}
 }
 
@@ -71,27 +96,31 @@ func (c *Cluster) RESTConfig() *rest.Config {
 	return rest.CopyConfig(c.restCfg)
 }
 
-func installCRDs(t *testing.T, ctx context.Context, restCfg *rest.Config) {
-	t.Helper()
+func queueCRDPath(tb testing.TB) string {
+	tb.Helper()
 
 	_, thisFile, _, ok := runtime.Caller(0)
-	require.True(t, ok, "failed to locate repository root")
+	require.True(tb, ok, "failed to locate repository root")
 
 	rootDir := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(thisFile))))
-	crdPath := filepath.Join(rootDir, "charts", "kaschnit-scheduler", "templates", "scheduling.kaschnit.github.io_queues.yaml")
+	return filepath.Join(rootDir, "charts", "kaschnit-scheduler", "templates", "scheduling.kaschnit.github.io_queues.yaml")
+}
 
-	rawYAML, err := os.ReadFile(crdPath)
-	require.NoError(t, err, "failed to read Queue CRD manifest")
+func installCRDs(tb testing.TB, ctx context.Context, restCfg *rest.Config) {
+	tb.Helper()
+
+	rawYAML, err := os.ReadFile(queueCRDPath(tb))
+	require.NoError(tb, err, "failed to read Queue CRD manifest")
 
 	var crd apiextensionsv1.CustomResourceDefinition
 	err = yaml.Unmarshal(rawYAML, &crd)
-	require.NoError(t, err, "failed to unmarshal Queue CRD manifest")
+	require.NoError(tb, err, "failed to unmarshal Queue CRD manifest")
 
 	extClient, err := apiextensionsclient.NewForConfig(restCfg)
-	require.NoError(t, err, "failed to create apiextensions clientset")
+	require.NoError(tb, err, "failed to create apiextensions clientset")
 
 	_, err = extClient.ApiextensionsV1().CustomResourceDefinitions().Create(ctx, &crd, metav1.CreateOptions{})
-	require.NoError(t, err, "failed to create Queue CRD")
+	require.NoError(tb, err, "failed to create Queue CRD")
 
 	err = wait.PollUntilContextTimeout(ctx, 100*time.Millisecond, 15*time.Second, true,
 		func(ctx context.Context) (bool, error) {
@@ -106,5 +135,5 @@ func installCRDs(t *testing.T, ctx context.Context, restCfg *rest.Config) {
 			}
 			return false, nil
 		})
-	require.NoError(t, err, "Queue CRD did not become Established")
+	require.NoError(tb, err, "Queue CRD did not become Established")
 }

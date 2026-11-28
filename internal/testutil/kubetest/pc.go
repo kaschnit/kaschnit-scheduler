@@ -26,13 +26,13 @@ func NewPC(name string, value int32, preempt bool) *schedulingv1.PriorityClass {
 }
 
 // CreatePriorityClasses creates the given PriorityClasses in the cluster.
-func (h *Harness) CreatePriorityClasses(t *testing.T, pcs ...*schedulingv1.PriorityClass) {
-	t.Helper()
+func (h *Harness) CreatePriorityClasses(tb testing.TB, pcs ...*schedulingv1.PriorityClass) {
+	tb.Helper()
 
 	pcClient := h.k8sClient.SchedulingV1().PriorityClasses()
 	for _, pc := range pcs {
-		_, err := pcClient.Create(t.Context(), pc, metav1.CreateOptions{})
-		require.NoError(t, err, "failed to create priority class %s", pc.Name)
+		_, err := pcClient.Create(tb.Context(), pc, metav1.CreateOptions{})
+		require.NoError(tb, err, "failed to create priority class %s", pc.Name)
 	}
 }
 

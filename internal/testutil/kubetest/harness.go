@@ -49,27 +49,27 @@ type Harness struct {
 	dynInformerFactory dynamicinformer.DynamicSharedInformerFactory
 }
 
-// NewHarness creates an isolated [Harness] against cluster and registers cleanup with t.Cleanup.
-func NewHarness(t *testing.T, cluster *Cluster) *Harness {
-	t.Helper()
+// NewHarness creates an isolated [Harness] against cluster and registers cleanup with tb.Cleanup.
+func NewHarness(tb testing.TB, cluster *Cluster) *Harness {
+	tb.Helper()
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(tb.Context())
 	restCfg := cluster.RESTConfig()
 
 	k8sClient, err := kubernetes.NewForConfig(restCfg)
-	require.NoError(t, err, "failed to create kubernetes clientset")
+	require.NoError(tb, err, "failed to create kubernetes clientset")
 
 	dynClient, err := dynamic.NewForConfig(restCfg)
-	require.NoError(t, err, "failed to create dynamic client")
+	require.NoError(tb, err, "failed to create dynamic client")
 
 	schedulingClient, err := schedulingclient.NewForConfig(restCfg)
-	require.NoError(t, err, "failed to create scheduling clientset")
+	require.NoError(tb, err, "failed to create scheduling clientset")
 
 	infFactory := scheduler.NewInformerFactory(k8sClient, 0, nil)
 	dynInfFactory := dynamicinformer.NewDynamicSharedInformerFactory(dynClient, 0)
 
 	kubeScheduler, err := newKubeScheduler(ctx, restCfg, k8sClient, infFactory, dynInfFactory)
-	require.NoError(t, err, "failed to create kube-scheduler")
+	require.NoError(tb, err, "failed to create kube-scheduler")
 
 	// Start informers after scheduler.New so all plugin-registered informers (including
 	// dynamic CRD informers from EventsToRegister) are started.
@@ -83,7 +83,7 @@ func NewHarness(t *testing.T, cluster *Cluster) *Harness {
 	_, err = k8sClient.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
 		Name: nsName,
 	}, metav1.CreateOptions{})
-	require.NoError(t, err, "failed to create test namespace")
+	require.NoError(tb, err, "failed to create test namespace")
 
 	h := &Harness{
 		Namespace:          nsName,
@@ -94,7 +94,7 @@ func NewHarness(t *testing.T, cluster *Cluster) *Harness {
 		dynInformerFactory: dynInfFactory,
 	}
 
-	t.Cleanup(func() {
+	tb.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cleanupCancel()
 
@@ -107,21 +107,26 @@ func NewHarness(t *testing.T, cluster *Cluster) *Harness {
 		if h.dynInformerFactory != nil {
 			h.dynInformerFactory.Shutdown()
 		}
-		require.NoError(t, err, "failed to clean up test harness")
+		require.NoError(tb, err, "failed to clean up test harness")
 	})
 
 	return h
 }
 
 // ScheduleOne runs a single scheduling cycle.
-func (h *Harness) ScheduleOne(t *testing.T) {
-	t.Helper()
-	h.Scheduler.ScheduleOne(t.Context())
+func (h *Harness) ScheduleOne(tb testing.TB) {
+	tb.Helper()
+	h.Scheduler.ScheduleOne(tb.Context())
 }
 
 // K8sClient returns the underlying Kubernetes clientset for advanced subresource operations.
 func (h *Harness) K8sClient() *kubernetes.Clientset {
 	return h.k8sClient
+}
+
+// InformerFactory returns the scheduler's shared informer factory.
+func (h *Harness) InformerFactory() informers.SharedInformerFactory {
+	return h.informerFactory
 }
 
 func (h *Harness) cleanUp(ctx context.Context) error {

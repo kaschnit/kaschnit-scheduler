@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,31 +30,106 @@ func NewKWOKNode(name string) *corev1.Node {
 }
 
 // CreateNodes creates count fake KWOK nodes and waits until all of them are Ready.
-func (h *Harness) CreateNodes(t *testing.T, count int) []*corev1.Node {
-	t.Helper()
+func (h *Harness) CreateNodes(tb testing.TB, count int) []*corev1.Node {
+	tb.Helper()
 
-	ctx := t.Context()
+	ctx := tb.Context()
 	nodeClient := h.k8sClient.CoreV1().Nodes()
 	nodes := make([]*corev1.Node, 0, count)
 
 	for i := range count {
 		created, err := nodeClient.Create(ctx, NewKWOKNode(fmt.Sprintf("worker-%d", i)), metav1.CreateOptions{})
-		require.NoError(t, err, "failed to create KWOK node")
+		require.NoError(tb, err, "failed to create KWOK node")
 		nodes = append(nodes, created)
 	}
 
 	err := h.waitForNodesReady(ctx)
-	require.NoError(t, err, "KWOK nodes did not become ready")
+	require.NoError(tb, err, "KWOK nodes did not become ready")
+
+	return nodes
+}
+
+// CreateReadyNodes creates count Ready nodes with the specified allocatable resources
+// directly via the API (for envtest clusters without a KWOK/kubelet node controller).
+func (h *Harness) CreateReadyNodes(tb testing.TB, count int, allocatable corev1.ResourceList) []*corev1.Node {
+	tb.Helper()
+
+	ctx := tb.Context()
+	nodeClient := h.k8sClient.CoreV1().Nodes()
+	nodes := make([]*corev1.Node, count)
+
+	workers := min(16, max(1, count))
+	idxCh := make(chan int, count)
+	for i := range count {
+		idxCh <- i
+	}
+	close(idxCh)
+
+	errCh := make(chan error, count)
+	doneCh := make(chan struct{})
+	go func() {
+		defer close(doneCh)
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Go(func() {
+				for i := range idxCh {
+					node, err := nodeClient.Create(ctx, &corev1.Node{
+						Name:   fmt.Sprintf("worker-%d", i),
+						Labels: map[string]string{"type": "kwok"},
+					}, metav1.CreateOptions{})
+					if err != nil {
+						errCh <- err
+						return
+					}
+
+					if len(node.Spec.Taints) > 0 {
+						patch, err := json.Marshal(map[string]any{
+							"spec": map[string]any{"taints": []corev1.Taint{}},
+						})
+						if err != nil {
+							errCh <- err
+							return
+						}
+						node, err = nodeClient.Patch(ctx, node.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+						if err != nil {
+							errCh <- err
+							return
+						}
+					}
+
+					node.Status.Capacity = allocatable
+					node.Status.Allocatable = allocatable
+					node.Status.Conditions = []corev1.NodeCondition{{
+						Type:   corev1.NodeReady,
+						Status: corev1.ConditionTrue,
+					}}
+					node, err = nodeClient.UpdateStatus(ctx, node, metav1.UpdateOptions{})
+					if err != nil {
+						errCh <- err
+						return
+					}
+
+					nodes[i] = node
+				}
+			})
+		}
+		wg.Wait()
+	}()
+	<-doneCh
+	close(errCh)
+	for err := range errCh {
+		require.NoError(tb, err, "failed to create ready node")
+	}
 
 	return nodes
 }
 
 // GetNodeAllocatable returns each KWOK node's allocatable resources keyed by node name.
-func (h *Harness) GetNodeAllocatable(t *testing.T) map[string]corev1.ResourceList {
-	t.Helper()
+func (h *Harness) GetNodeAllocatable(tb testing.TB) map[string]corev1.ResourceList {
+	tb.Helper()
 
-	nodeList, err := h.k8sClient.CoreV1().Nodes().List(t.Context(), metav1.ListOptions{LabelSelector: "type=kwok"})
-	require.NoError(t, err, "failed to list KWOK nodes")
+	nodeList, err := h.k8sClient.CoreV1().Nodes().List(tb.Context(), metav1.ListOptions{LabelSelector: "type=kwok"})
+	require.NoError(tb, err, "failed to list KWOK nodes")
 
 	result := make(map[string]corev1.ResourceList, len(nodeList.Items))
 	for _, node := range nodeList.Items {
@@ -64,13 +140,13 @@ func (h *Harness) GetNodeAllocatable(t *testing.T) map[string]corev1.ResourceLis
 }
 
 // AddNodeResources adds capacity and allocatable resources to the specified node's status.
-func (h *Harness) AddNodeResources(t *testing.T, nodeName string, resources corev1.ResourceList) {
-	t.Helper()
+func (h *Harness) AddNodeResources(tb testing.TB, nodeName string, resources corev1.ResourceList) {
+	tb.Helper()
 
-	ctx := t.Context()
+	ctx := tb.Context()
 	nodeClient := h.k8sClient.CoreV1().Nodes()
 	node, err := nodeClient.Get(ctx, nodeName, metav1.GetOptions{})
-	require.NoError(t, err, "failed to get node %s", nodeName)
+	require.NoError(tb, err, "failed to get node %s", nodeName)
 
 	if node.Status.Capacity == nil {
 		node.Status.Capacity = make(corev1.ResourceList)
@@ -84,7 +160,7 @@ func (h *Harness) AddNodeResources(t *testing.T, nodeName string, resources core
 	}
 
 	_, err = nodeClient.UpdateStatus(ctx, node, metav1.UpdateOptions{})
-	require.NoError(t, err, "failed to update node status %s", nodeName)
+	require.NoError(tb, err, "failed to update node status %s", nodeName)
 }
 
 func (h *Harness) waitForNodesReady(ctx context.Context) error {

@@ -12,8 +12,8 @@ import (
 )
 
 // CreatePod creates a pod in the harness namespace configured for the test scheduler.
-func (h *Harness) CreatePod(t *testing.T, opts ...PodOption) *corev1.Pod {
-	t.Helper()
+func (h *Harness) CreatePod(tb testing.TB, opts ...PodOption) *corev1.Pod {
+	tb.Helper()
 
 	opts = append(
 		[]PodOption{
@@ -24,11 +24,11 @@ func (h *Harness) CreatePod(t *testing.T, opts ...PodOption) *corev1.Pod {
 	)
 
 	pod, err := h.k8sClient.CoreV1().Pods(h.Namespace).Create(
-		t.Context(),
+		tb.Context(),
 		NewPod(string(uuid.NewUUID()), opts...),
 		metav1.CreateOptions{},
 	)
-	require.NoError(t, err, "failed to create pod")
+	require.NoError(tb, err, "failed to create pod")
 
 	return pod
 }
@@ -44,33 +44,33 @@ func (h *Harness) ListPods(ctx context.Context) (*corev1.PodList, error) {
 }
 
 // UpdatePod updates a pod in the harness namespace.
-func (h *Harness) UpdatePod(t *testing.T, pod *corev1.Pod) *corev1.Pod {
-	t.Helper()
+func (h *Harness) UpdatePod(tb testing.TB, pod *corev1.Pod) *corev1.Pod {
+	tb.Helper()
 
-	updated, err := h.k8sClient.CoreV1().Pods(h.Namespace).Update(t.Context(), pod, metav1.UpdateOptions{})
-	require.NoError(t, err, "failed to update pod %s", pod.Name)
+	updated, err := h.k8sClient.CoreV1().Pods(h.Namespace).Update(tb.Context(), pod, metav1.UpdateOptions{})
+	require.NoError(tb, err, "failed to update pod %s", pod.Name)
 
 	return updated
 }
 
 // UpdatePodStatus updates a pod's status subresource in the harness namespace.
-func (h *Harness) UpdatePodStatus(t *testing.T, pod *corev1.Pod) *corev1.Pod {
-	t.Helper()
+func (h *Harness) UpdatePodStatus(tb testing.TB, pod *corev1.Pod) *corev1.Pod {
+	tb.Helper()
 
-	updated, err := h.k8sClient.CoreV1().Pods(h.Namespace).UpdateStatus(t.Context(), pod, metav1.UpdateOptions{})
-	require.NoError(t, err, "failed to update pod status %s", pod.Name)
+	updated, err := h.k8sClient.CoreV1().Pods(h.Namespace).UpdateStatus(tb.Context(), pod, metav1.UpdateOptions{})
+	require.NoError(tb, err, "failed to update pod status %s", pod.Name)
 
 	return updated
 }
 
 // DeletePod deletes a pod by name in the harness namespace.
-func (h *Harness) DeletePod(t *testing.T, name string) {
-	t.Helper()
+func (h *Harness) DeletePod(tb testing.TB, name string) {
+	tb.Helper()
 
-	err := h.k8sClient.CoreV1().Pods(h.Namespace).Delete(t.Context(), name, metav1.DeleteOptions{
+	err := h.k8sClient.CoreV1().Pods(h.Namespace).Delete(tb.Context(), name, metav1.DeleteOptions{
 		GracePeriodSeconds: new(int64(0)),
 	})
-	require.NoError(t, err, "failed to delete pod %s", name)
+	require.NoError(tb, err, "failed to delete pod %s", name)
 }
 
 func (h *Harness) deleteAllPods(ctx context.Context) error {

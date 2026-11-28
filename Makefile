@@ -21,7 +21,7 @@ KUBE_LINTER ?= $(GO) run golang.stackrox.io/kube-linter/cmd/kube-linter@v0.8.3
 SETUP_ENVTEST ?= $(GO) tool sigs.k8s.io/controller-runtime/tools/setup-envtest
 
 MODULE := $(shell $(GO) list -m)
-BUILD_TAGS := unit,envtest,e2e
+BUILD_TAGS := unit,envtest,e2e,perf
 
 K8S_VERSION := $(shell $(GO) list -m -f '{{ .Version }}' k8s.io/api)
 ENVTEST_K8S_VERSION := $(shell echo $(K8S_VERSION) | sed -E 's/v0\.([0-9]+)\.[0-9]+/1.\1.x/')
@@ -197,6 +197,12 @@ test-e2e: $(GEN_STAMP) ## Run e2e tests.
 
 .PHONY: test-all
 test-all: test test-envtest test-e2e ## Run unit, envtest, and e2e tests.
+
+.PHONY: bench-perf
+bench-perf: BENCHFLAGS := -bench=. -benchmem
+bench-perf: $(GEN_STAMP) | $(LOCALBIN_DIR) ## Run scheduler performance benchmarks (envtest).
+	KUBEBUILDER_ASSETS="$(shell $(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN_DIR) -p path)" \
+	$(GO) test -tags=perf -run='^$$' $(BENCHFLAGS) ./test/perf/...
 
 ##@ Build
 

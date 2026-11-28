@@ -17,7 +17,7 @@ import (
 func TestBasicScheduling(t *testing.T) {
 	t.Parallel()
 
-	cluster := kubetest.StartCluster(t)
+	cluster := kubetest.StartKWOKCluster(t)
 
 	t.Run("Pods not assigned to a queue schedule normally", func(t *testing.T) {
 		h := kubetest.NewHarness(t, cluster)
