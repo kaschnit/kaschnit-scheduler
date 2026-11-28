@@ -3,4 +3,5 @@ version: "2"
 run:
   build-tags:
     - unit
+    - envtest
     - e2e

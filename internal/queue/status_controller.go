@@ -51,12 +51,6 @@ type StatusControllerConfig struct {
 
 // StatusController reconciles Queue.Status.Quota fields using event-driven coalescing
 // and optional leader election so multiple scheduler replicas do not fight over status writes.
-//
-// TODO: Add integration/e2e tests against a real apiserver (e.g. test/e2e/status_test.go) covering:
-//   - Queue.Status.Quota.Used updates on pod bind, terminal transition (Succeeded/Failed), and delete
-//   - Queue.Status.Quota.EffectiveMax updates on node add/remove and Queue.Spec.Quota.Max changes
-//   - Real status subresource merge-patch behavior and metadata.generation stability
-//   - Leader election acquisition and standby failover across two StatusController instances
 type StatusController struct {
 	cfg          StatusControllerConfig
 	queueMgr     *Manager

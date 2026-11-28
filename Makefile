@@ -18,9 +18,13 @@ HELM ?= $(GO) tool helm.sh/helm/v4/cmd/helm
 KUBECONFORM ?= $(GO) tool github.com/yannh/kubeconform/cmd/kubeconform
 # Pinned via go run because kube-linter v0.8.3 imports autoscaling/v2beta1, removed in k8s.io/api v0.37.
 KUBE_LINTER ?= $(GO) run golang.stackrox.io/kube-linter/cmd/kube-linter@v0.8.3
+SETUP_ENVTEST ?= $(GO) tool sigs.k8s.io/controller-runtime/tools/setup-envtest
 
 MODULE := $(shell $(GO) list -m)
-BUILD_TAGS := unit,e2e
+BUILD_TAGS := unit,envtest,e2e
+
+K8S_VERSION := $(shell $(GO) list -m -f '{{ .Version }}' k8s.io/api)
+ENVTEST_K8S_VERSION := $(shell echo $(K8S_VERSION) | sed -E 's/v0\.([0-9]+)\.[0-9]+/1.\1.x/')
 
 # KIND
 KIND_CLUSTER_NAME := kind-scheduler-test
@@ -118,7 +122,7 @@ k8s-informer-gen: controller-gen-objects k8s-client-gen k8s-lister-gen
 		./apis/scheduling/v1
 
 .PHONY: check
-check: $(GEN_STAMP) go-tidy-check go-fix-check lint helm-lint test test-e2e ## Run all automated checks.
+check: $(GEN_STAMP) go-tidy-check go-fix-check lint helm-lint test test-envtest test-e2e ## Run all automated checks.
 
 .PHONY: fix
 fix: $(GEN_STAMP) go-tidy go-fix lint-fix ## Run all automated fixes.
@@ -178,6 +182,13 @@ test: TESTTARGET := ./...
 test: $(GEN_STAMP) ## Run unit tests.
 	$(GO) test -tags=unit $(TESTFLAGS) $(TESTTARGET)
 
+.PHONY: test-envtest
+test-envtest: TESTFLAGS := -v -race
+test-envtest: TESTTARGET := ./...
+test-envtest: $(GEN_STAMP) | $(LOCALBIN_DIR) ## Run envtest tests.
+	KUBEBUILDER_ASSETS="$(shell $(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN_DIR) -p path)" \
+	$(GO) test -tags=envtest $(TESTFLAGS) $(TESTTARGET)
+
 .PHONY: test-e2e
 test-e2e: TESTFLAGS := -v -race -parallel 4
 test-e2e: TESTTARGET := ./test/e2e/...
@@ -185,7 +196,7 @@ test-e2e: $(GEN_STAMP) ## Run e2e tests.
 	$(GO) test -tags=e2e $(TESTFLAGS) $(TESTTARGET)
 
 .PHONY: test-all
-test-all: test test-e2e ## Run unit and e2e tests.
+test-all: test test-envtest test-e2e ## Run unit, envtest, and e2e tests.
 
 ##@ Build
 

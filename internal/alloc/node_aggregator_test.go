@@ -99,6 +99,22 @@ func TestCounter(t *testing.T) {
 				},
 			}, *counter.GetTotal().ToFrameworkResource())
 		})
+		t.Run("update node allocatable", func(t *testing.T) {
+			updatedNode2 := node2.DeepCopy()
+			updatedNode2.Status.Allocatable = corev1.ResourceList{
+				corev1.ResourceCPU:    *resource.NewQuantity(16, resource.DecimalSI),
+				corev1.ResourceMemory: *resource.NewQuantity(32768, resource.BinarySI),
+				"nvidia.com/gpu":      *resource.NewQuantity(4, resource.DecimalSI),
+			}
+			counter.Put(updatedNode2)
+			assert.Equal(t, framework.Resource{
+				MilliCPU: 16000,
+				Memory:   32768,
+				ScalarResources: map[corev1.ResourceName]int64{
+					"nvidia.com/gpu": 4,
+				},
+			}, *counter.GetTotal().ToFrameworkResource())
+		})
 	})
 }
 

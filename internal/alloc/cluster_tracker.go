@@ -68,55 +68,21 @@ func (tracker *ClusterResourceTracker) updateNode(oldObj, newObj any) {
 	if !ok {
 		logger.Info("failed to handle node updated, got unexpected old object",
 			"oldObj", oldObj)
+		return
 	}
 
 	newNode, ok := newObj.(*corev1.Node)
 	if !ok {
 		logger.Info("failed to handle node updated, got unexpected new object",
 			"newObj", newObj)
+		return
 	}
 
 	logger.Info("handling node updated",
 		"oldNode", klog.KObj(oldNode),
 		"newNode", klog.KObj(newNode))
 
-	needsUpdate := false
-	if len(oldNode.Status.Allocatable) == len(newNode.Status.Allocatable) {
-		// Gather all resource names.
-		allResNames := make([]corev1.ResourceName, 0,
-			len(oldNode.Status.Allocatable)+len(newNode.Status.Allocatable))
-		for resName := range oldNode.Status.Allocatable {
-			allResNames = append(allResNames, resName)
-		}
-		for resName := range newNode.Status.Allocatable {
-			allResNames = append(allResNames, resName)
-		}
-
-		// Majority of the time we can avoid updating the node counter.
-		// Check if any resource allocatable has changed.
-		for _, resName := range allResNames {
-			oldQuant, ok := oldNode.Status.Allocatable[resName]
-			if !ok {
-				needsUpdate = true
-				break
-			}
-
-			newQuant, ok := oldNode.Status.Allocatable[resName]
-			if !ok {
-				needsUpdate = true
-				break
-			}
-
-			if !newQuant.Equal(oldQuant) {
-				needsUpdate = true
-				break
-			}
-		}
-	} else {
-		needsUpdate = true
-	}
-
-	if needsUpdate {
+	if !FromNodeAllocatable(oldNode).Equal(FromNodeAllocatable(newNode)) {
 		tracker.counter.Put(newNode)
 	}
 }

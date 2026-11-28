@@ -26,13 +26,8 @@ import (
 //   - Unconstrained resources (e.g. quota only caps CPU, not memory) do not block scheduling
 //   - Extended resources (e.g. nvidia.com/gpu) counted and enforced in queue quota
 //   - Pod-count quota (`pods` resource) enforcement
-//
-// - Suite: Queue Status Controller (status_test.go)
-//   - Queue.Status.Quota.Used reflects bound pods as they are scheduled, complete (Succeeded/Failed), or are deleted
-//   - Queue.Status.Quota.EffectiveMax reflects min(cluster allocatable, spec.quota.max) as nodes are added/removed or spec.quota.max changes
-//   - Status patches do not bump metadata.generation or trigger self-reconcile loops
-//   - Leader election handoff: two StatusController instances sharing a Lease — only the leader patches status,
-//     and the standby takes over cleanly when the leader context is cancelled
+//   - Queue.Status.Quota.Used and EffectiveMax update end-to-end via NewPlugin's StatusController
+//     as pods are scheduled, preempted, and deleted (and with leader election enabled across 2 scheduler instances)
 //
 // - Suite: Enqueue / Requeue Behavior (events_test.go or within quota/scheduling suites)
 //   - Unschedulable pod is requeued when another pod in the same queue terminates/deletes

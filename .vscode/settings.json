@@ -1,4 +1,4 @@
 {
-    "go.buildTags": "unit,e2e",
-    "go.testTags": "unit,e2e",
+    "go.buildTags": "unit,envtest,e2e",
+    "go.testTags": "unit,envtest,e2e",
 }
