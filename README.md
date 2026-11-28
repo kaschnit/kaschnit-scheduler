@@ -1,6 +1,6 @@
 # qsched
 
-An out-of-tree kube-scheduler build using the [Scheduling Framework](https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/).
+An out-of-tree kube-scheduler built using the [Scheduling Framework](https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/).
 
 ## Overview
 
