@@ -16,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/uuid"
 	fwk "k8s.io/kube-scheduler/framework"
 	"k8s.io/kubernetes/pkg/scheduler/framework"
 )
@@ -29,6 +30,7 @@ func registerTestPod(qm *queue.Manager, name, queueName string, prio int32, extr
 
 	pod := &corev1.Pod{
 		Name:   name,
+		UID:    uuid.NewUUID(),
 		Labels: lbls,
 		Spec: corev1.PodSpec{
 			Priority: new(prio),
@@ -142,6 +144,80 @@ func TestPreemptEvaluator_QueuePath(t *testing.T) {
 		assert.False(t, quotaawarepreempt.NewPreemptEvaluator(qm, smallPod).WouldBeOverMaxQuota())
 		assert.True(t, quotaawarepreempt.NewPreemptEvaluator(qm, largePod).WouldBeOverMaxQuota())
 	})
+
+	t.Run("guaranteed quota protects cross-queue victims at or below guarantee", func(t *testing.T) {
+		qm := queue.NewManager()
+		everything := makePreemptionCfg(t, schedv1.PreemptionSpec{
+			Preempts:    schedv1.PreemptionEverything(),
+			PreemptedBy: schedv1.PreemptionEverything(),
+		})
+		qm.Put("q-a",
+			queue.WithPreemptionConfig(everything),
+			queue.WithQuotaGuaranteed(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("4"),
+			})),
+		)
+		qm.Put("q-b",
+			queue.WithPreemptionConfig(everything),
+			queue.WithQuotaGuaranteed(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("4"),
+			})),
+		)
+
+		setCPU := func(p *corev1.Pod, cpu string) *corev1.Pod {
+			p.Spec.Containers = []corev1.Container{{
+				Resources: corev1.ResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(cpu)},
+				},
+			}}
+			return p
+		}
+
+		// q-a is below guarantee (2 < 4), intra-queue preemption is still allowed.
+		pA := setCPU(registerTestPod(qm, "p-a", "q-a", 100, nil), "1")
+		_ = qm.DeletePodIfPresent(pA) // pA is pending, not bound
+		vA := registerTestPod(qm, "v-a", "q-a", 10, nil)
+		_ = qm.DeletePodIfPresent(vA)
+		setCPU(vA, "2")
+		require.NoError(t, qm.AddPodIfNotPresent(vA))
+
+		// q-b has 4 CPU used == 4 CPU guaranteed -> protected from q-a.
+		vB1 := &corev1.Pod{
+			Name:   "v-b1",
+			UID:    uuid.NewUUID(),
+			Labels: map[string]string{scheduling.LabelKeyQueue: "q-b"},
+			Spec: corev1.PodSpec{
+				Priority: new(int32(10)),
+				Containers: []corev1.Container{{
+					Resources: corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("4")},
+					},
+				}},
+			},
+		}
+		require.NoError(t, qm.AddPodIfNotPresent(vB1))
+
+		eval := quotaawarepreempt.NewPreemptEvaluator(qm, pA)
+		assert.True(t, eval.CanPreemptPod(vA))
+		assert.False(t, eval.CanPreemptPod(vB1))
+
+		// Push q-b over guarantee (6 > 4) -> cross-queue preemption is now allowed.
+		vB2 := &corev1.Pod{
+			Name:   "v-b2",
+			UID:    uuid.NewUUID(),
+			Labels: map[string]string{scheduling.LabelKeyQueue: "q-b"},
+			Spec: corev1.PodSpec{
+				Priority: new(int32(10)),
+				Containers: []corev1.Container{{
+					Resources: corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+					},
+				}},
+			},
+		}
+		require.NoError(t, qm.AddPodIfNotPresent(vB2))
+		assert.True(t, eval.CanPreemptPod(vB2))
+	})
 }
 
 func TestPreemptEvaluator_VanillaPath(t *testing.T) {
@@ -206,7 +282,147 @@ func TestFindPotentialPreemptVictims(t *testing.T) {
 	v3, err := framework.NewPodInfo(registerTestPod(qm, "v-unqueued", "", 10, nil))
 	require.NoError(t, err)
 
-	got := quotaawarepreempt.FindPotentialPreemptVictims(eval, []fwk.PodInfo{v1, v2, v3})
+	got := eval.FindPotentialPreemptVictims([]fwk.PodInfo{v1, v2, v3})
 	require.Len(t, got, 1)
 	assert.Equal(t, "v-eligible", got[0].GetPod().Name)
+
+	t.Run("stops selecting cross-queue victims at guarantee floor in ascending priority order", func(t *testing.T) {
+		qm := queue.NewManager()
+		preemptionFreeForAll := makePreemptionCfg(t, schedv1.PreemptionSpec{
+			Preempts:    schedv1.PreemptionEverything(),
+			PreemptedBy: schedv1.PreemptionEverything(),
+		})
+		qm.Put("q-a",
+			queue.WithPreemptionConfig(preemptionFreeForAll),
+			queue.WithQuotaMax(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("100"),
+			})),
+			queue.WithQuotaGuaranteed(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("4"),
+			})),
+		)
+		qm.Put("q-b",
+			queue.WithPreemptionConfig(preemptionFreeForAll),
+			queue.WithQuotaMax(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("80"),
+			})),
+			queue.WithQuotaGuaranteed(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("4"),
+			})),
+		)
+
+		newCPUPod := func(name, qName string, prio int32, cpu string, addToQM bool) fwk.PodInfo {
+			p := &corev1.Pod{
+				Name:   name,
+				UID:    uuid.NewUUID(),
+				Labels: map[string]string{scheduling.LabelKeyQueue: qName},
+				Spec: corev1.PodSpec{
+					Priority: new(prio),
+					Containers: []corev1.Container{{
+						Resources: corev1.ResourceRequirements{
+							Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(cpu)},
+						},
+					}},
+				},
+			}
+			if addToQM {
+				require.NoError(t, qm.AddPodIfNotPresent(p))
+			}
+			pi, err := framework.NewPodInfo(p)
+			require.NoError(t, err)
+			return pi
+		}
+
+		// q-a is below guarantee (2 < 4) and has an intra-queue victim.
+		preemptor := newCPUPod("p-a", "q-a", 100, "2", false).GetPod()
+		intraVictim := newCPUPod("v-a-low", "q-a", 20, "2", true)
+
+		// q-b has 6 CPU used across 3 pods (guarantee is 4 CPU): only the lowest-priority pod should be selected.
+		vBHigh := newCPUPod("v-b-80", "q-b", 80, "2", true)
+		vBMid := newCPUPod("v-b-50", "q-b", 50, "2", true)
+		vBLow := newCPUPod("v-b-10", "q-b", 10, "2", true)
+
+		input := []fwk.PodInfo{vBHigh, vBMid, vBLow, intraVictim}
+		got := quotaawarepreempt.NewPreemptEvaluator(qm, preemptor).FindPotentialPreemptVictims(input)
+
+		gotNames := make([]string, len(got))
+		for i, pi := range got {
+			gotNames[i] = pi.GetPod().Name
+		}
+		assert.ElementsMatch(t, []string{"v-b-10", "v-a-low"}, gotNames)
+
+		// Caller's input slice must not be mutated.
+		assert.Equal(t, "v-b-80", input[0].GetPod().Name)
+		assert.Equal(t, "v-b-50", input[1].GetPod().Name)
+		assert.Equal(t, "v-b-10", input[2].GetPod().Name)
+	})
+
+	t.Run("skips pods that only use under-guarantee resources when another resource is over guarantee", func(t *testing.T) {
+		qm := queue.NewManager()
+		preemptionFreeForAll := makePreemptionCfg(t, schedv1.PreemptionSpec{
+			Preempts:    schedv1.PreemptionEverything(),
+			PreemptedBy: schedv1.PreemptionEverything(),
+		})
+		qm.Put("q-a", queue.WithPreemptionConfig(preemptionFreeForAll))
+		qm.Put("q-b",
+			queue.WithPreemptionConfig(preemptionFreeForAll),
+			queue.WithQuotaMax(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse("40"),
+				corev1.ResourceMemory: resource.MustParse("80Gi"),
+			})),
+			queue.WithQuotaGuaranteed(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse("4"),
+				corev1.ResourceMemory: resource.MustParse("8Gi"),
+			})),
+		)
+
+		newResPod := func(name, qName string, prio int32, req corev1.ResourceList, addToQM bool) fwk.PodInfo {
+			p := &corev1.Pod{
+				Name:   name,
+				UID:    uuid.NewUUID(),
+				Labels: map[string]string{scheduling.LabelKeyQueue: qName},
+				Spec: corev1.PodSpec{
+					Priority: new(prio),
+					Containers: []corev1.Container{{
+						Resources: corev1.ResourceRequirements{
+							Requests: req,
+						},
+					}},
+				},
+			}
+			if addToQM {
+				require.NoError(t, qm.AddPodIfNotPresent(p))
+			}
+			pi, err := framework.NewPodInfo(p)
+			require.NoError(t, err)
+			return pi
+		}
+
+		preemptor := newResPod("p-a", "q-a", 100, corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("2"),
+			corev1.ResourceMemory: resource.MustParse("2Gi"),
+		}, false).GetPod()
+
+		// q-b total usage: 6 CPU (> 4 guaranteed), 6Gi memory (< 8Gi guaranteed).
+		vMemOnly := newResPod("v-b-mem-only", "q-b", 5, corev1.ResourceList{
+			corev1.ResourceMemory: resource.MustParse("2Gi"),
+		}, true)
+		vCPUMem1 := newResPod("v-b-cpu-mem-1", "q-b", 10, corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("2"),
+			corev1.ResourceMemory: resource.MustParse("2Gi"),
+		}, true)
+		vCPUMem2 := newResPod("v-b-cpu-mem-2", "q-b", 20, corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("4"),
+			corev1.ResourceMemory: resource.MustParse("2Gi"),
+		}, true)
+
+		got := quotaawarepreempt.NewPreemptEvaluator(qm, preemptor).
+			FindPotentialPreemptVictims([]fwk.PodInfo{vMemOnly, vCPUMem1, vCPUMem2})
+
+		// v-b-mem-only is skipped (memory is under guarantee).
+		// v-b-cpu-mem-1 is selected (CPU is over guarantee) and brings CPU to 4 == guaranteed,
+		// so v-b-cpu-mem-2 is not selected.
+		require.Len(t, got, 1)
+		assert.Equal(t, "v-b-cpu-mem-1", got[0].GetPod().Name)
+	})
 }

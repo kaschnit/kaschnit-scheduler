@@ -147,6 +147,7 @@ func (plugin *Plugin) isSchedulableAfterQueueChange(
 				}
 				plugin.queueMgr.Update(queueObj.Name,
 					queue.WithQuotaMax(alloc.FromResourceList(queueObj.Spec.Quota.Max)),
+					queue.WithQuotaGuaranteed(alloc.FromResourceList(queueObj.Spec.Quota.Guaranteed)),
 					queue.WithLabels(labels.Set(queueObj.Labels)),
 					queue.WithPreemptionConfig(preemptionCfg))
 			}

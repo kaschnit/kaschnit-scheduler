@@ -201,8 +201,8 @@ func (p *preemptor) SelectVictimsOnNode(
 	logger.Info("Looking for potential preemption victim on node")
 
 	preemptEvaluator := NewPreemptEvaluator(queueSnapshot.QueueMgr, pod)
-	potentialVictims := FindPotentialPreemptVictims(preemptEvaluator, nodeInfo.GetPods())
 
+	potentialVictims := preemptEvaluator.FindPotentialPreemptVictims(nodeInfo.GetPods())
 	if len(potentialVictims) == 0 {
 		// No potential victims are found, so we don't need to evaluate the node again since its state didn't change.
 		logger.Info("Did not find any potential victims on node")
@@ -214,15 +214,7 @@ func (p *preemptor) SelectVictimsOnNode(
 		"numPotentialVictims", len(potentialVictims))
 
 	// Simulate removal of potential victims from node.
-	// Also snapshot potential victim queue usage.
-	usageByQueueSnapshot := make(map[string]alloc.Resources)
 	for _, victimInfo := range potentialVictims {
-		victimQName := podutil.GetQueueName(victimInfo.GetPod())
-		if _, ok := usageByQueueSnapshot[victimQName]; !ok {
-			victimQ := queueSnapshot.QueueMgr.GetByName(victimQName)
-			usageByQueueSnapshot[victimQName] = victimQ.Quota().Used().Clone()
-		}
-
 		if err := removePod(victimInfo); err != nil {
 			return nil, 0, fwk.AsStatus(err)
 		}

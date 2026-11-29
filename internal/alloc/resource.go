@@ -113,9 +113,9 @@ func (r Resources) SetIfNotPresent(name ResourceName, qty resource.Quantity) {
 // between r and other. It only affects resources that exist in r.
 // This mutates r.
 func (r Resources) SetMinExisting(other Resources) {
-	for name, maxQty := range other {
-		if maxQty.Cmp(r[name]) < 0 {
-			r[name] = maxQty.DeepCopy()
+	for name, otherQty := range other {
+		if otherQty.Cmp(r[name]) < 0 {
+			r[name] = otherQty.DeepCopy()
 		}
 	}
 }

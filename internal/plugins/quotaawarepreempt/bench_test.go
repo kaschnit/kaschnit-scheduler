@@ -39,7 +39,7 @@ type noopPodNominator struct{}
 func (noopPodNominator) AddNominatedPod(klog.Logger, fwk.PodInfo, *fwk.NominatingInfo) {}
 func (noopPodNominator) DeleteNominatedPodIfExists(*corev1.Pod)                        {}
 func (noopPodNominator) UpdateNominatedPod(klog.Logger, *corev1.Pod, fwk.PodInfo)      {}
-func (noopPodNominator) NominatedPodsForNode(string) []fwk.PodInfo                   { return nil }
+func (noopPodNominator) NominatedPodsForNode(string) []fwk.PodInfo                     { return nil }
 
 func buildBenchCluster(
 	b *testing.B,
@@ -204,7 +204,7 @@ func BenchmarkFindPotentialPreemptVictims(b *testing.B) {
 
 	for b.Loop() {
 		eval := NewPreemptEvaluator(qm, preemptorPod)
-		victims := FindPotentialPreemptVictims(eval, nodePods)
+		victims := eval.FindPotentialPreemptVictims(nodePods)
 		if len(victims) == 0 {
 			b.Fatal("expected victims")
 		}

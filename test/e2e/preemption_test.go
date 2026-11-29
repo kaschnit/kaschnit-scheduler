@@ -325,4 +325,222 @@ func TestPreemption(t *testing.T) {
 		kassert.PodInPodListByUID(t, preemptor, remainingPods)
 		kassert.PodListAllRunning(t, remainingPods)
 	})
+
+	t.Run("Inter-queue preemption respects guaranteed quota floor", func(t *testing.T) {
+		h := kubetest.NewHarness(t, cluster)
+
+		h.CreatePriorityClasses(t,
+			kubetest.NewPC("high", 1000, true),
+			kubetest.NewPC("mid", 0, true),
+			kubetest.NewPC("low", -1000, true))
+
+		nodes := h.CreateNodes(t, 1)
+		require.Len(t, nodes, 1, "Expected exactly 1 node created")
+
+		allocatableByNode := h.GetNodeAllocatable(t)
+		require.Len(t, allocatableByNode, 1, "Expected exactly 1 node found")
+		require.Contains(t, allocatableByNode, nodes[0].Name)
+
+		nodeAllocatable := corev1.ResourceList{
+			corev1.ResourceCPU:    allocatableByNode[nodes[0].Name][corev1.ResourceCPU],
+			corev1.ResourceMemory: allocatableByNode[nodes[0].Name][corev1.ResourceMemory],
+		}
+
+		// Split node capacity into 3 equal slices so 3 pods fill the node.
+		// Note: nodeAllocatable may have a small remainder from integer division,
+		// which is smaller than one slice so a 4th slice-sized pod will not fit.
+		sliceCPU := resource.NewMilliQuantity(nodeAllocatable.Cpu().MilliValue()/3, resource.DecimalSI)
+		sliceMem := resource.NewQuantity(nodeAllocatable.Memory().Value()/3, resource.BinarySI)
+		oneSlice := corev1.ResourceList{
+			corev1.ResourceCPU:    *sliceCPU,
+			corev1.ResourceMemory: *sliceMem,
+		}
+		twoSlices := corev1.ResourceList{
+			corev1.ResourceCPU:    *resource.NewMilliQuantity(sliceCPU.MilliValue()*2, resource.DecimalSI),
+			corev1.ResourceMemory: *resource.NewQuantity(sliceMem.Value()*2, resource.BinarySI),
+		}
+
+		preemptAll := schedulingv1.PreemptionSpec{
+			Preempts:    schedulingv1.PreemptionEverything(),
+			PreemptedBy: schedulingv1.PreemptionEverything(),
+		}
+
+		tenantA := newQueue("tenant-a", nodeAllocatable, preemptAll)
+		tenantB := &schedulingv1.Queue{
+			Name: "tenant-b",
+			Spec: schedulingv1.QueueSpec{
+				Quota: schedulingv1.QuotaSpec{
+					Max:        nodeAllocatable,
+					Guaranteed: twoSlices,
+				},
+				Preemption: preemptAll,
+			},
+		}
+		h.CreateQueues(t, tenantA, tenantB)
+
+		// Fill the node with 3 pods in tenant-b (total = 3 slices > 2 slices guaranteed).
+		vLow := h.CreatePod(t,
+			kubetest.WithQueue("tenant-b"),
+			kubetest.WithPriorityClass("low"),
+			kubetest.WithDummyContainer(oneSlice))
+		vMid1 := h.CreatePod(t,
+			kubetest.WithQueue("tenant-b"),
+			kubetest.WithPriorityClass("mid"),
+			kubetest.WithDummyContainer(oneSlice))
+		vMid2 := h.CreatePod(t,
+			kubetest.WithQueue("tenant-b"),
+			kubetest.WithPriorityClass("mid"),
+			kubetest.WithDummyContainer(oneSlice))
+
+		h.ScheduleOne(t)
+		h.ScheduleOne(t)
+		h.ScheduleOne(t)
+		kassert.Eventually(t, func(c *assert.CollectT) {
+			pods, err := h.ListPods(t.Context())
+			require.NoError(c, err)
+			assert.Len(c, pods.Items, 3)
+			kassert.PodListAllRunning(c, pods)
+		})
+
+		gotVMid1, err := h.GetPod(t.Context(), vMid1.Name)
+		require.NoError(t, err)
+		kassert.PodRunningOnNode(t, gotVMid1, nodes[0].Name)
+		nodeName := gotVMid1.Spec.NodeName
+
+		// A tenant-a pod needing 2 slices cannot fit because tenant-b can only lose 1 slice
+		// before hitting its 2-slice guarantee.
+		bigPreemptor := h.CreatePod(t,
+			kubetest.WithQueue("tenant-a"),
+			kubetest.WithPriorityClass("high"),
+			kubetest.WithDummyContainer(twoSlices))
+
+		h.ScheduleOne(t)
+		kassert.Eventually(t, func(c *assert.CollectT) {
+			gotBig, err := h.GetPod(t.Context(), bigPreemptor.Name)
+			require.NoError(c, err)
+			kassert.PodUnschedulable(c, gotBig)
+		})
+
+		// Delete bigPreemptor so it doesn't interfere with the next scheduling cycle.
+		h.DeletePod(t, bigPreemptor.Name)
+		kassert.Eventually(t, func(c *assert.CollectT) {
+			_, err := h.GetPod(t.Context(), bigPreemptor.Name)
+			kassert.IsErrNotFound(c, err)
+		})
+
+		// A tenant-a pod needing 1 slice succeeds by preempting only the lowest-priority
+		// pod (vLow), leaving vMid1 and vMid2 running at tenant-b's 2-slice guarantee.
+		smallPreemptor := h.CreatePod(t,
+			kubetest.WithQueue("tenant-a"),
+			kubetest.WithPriorityClass("high"),
+			kubetest.WithDummyContainer(oneSlice))
+
+		h.ScheduleOne(t)
+		kassert.Eventually(t, func(c *assert.CollectT) {
+			gotSmall, err := h.GetPod(t.Context(), smallPreemptor.Name)
+			require.NoError(c, err)
+			kassert.PodNominatedForNode(c, gotSmall, nodeName)
+
+			_, err = h.GetPod(t.Context(), vLow.Name)
+			kassert.IsErrNotFound(c, err, "lowest-priority victim should be preempted")
+		})
+
+		h.ScheduleOne(t)
+		kassert.Eventually(t, func(c *assert.CollectT) {
+			gotSmall, err := h.GetPod(t.Context(), smallPreemptor.Name)
+			require.NoError(c, err)
+			kassert.PodRunningOnNode(c, gotSmall, nodeName)
+
+			gotMid1, err := h.GetPod(t.Context(), vMid1.Name)
+			require.NoError(c, err)
+			kassert.PodRunningOnNode(c, gotMid1, nodeName)
+
+			gotMid2, err := h.GetPod(t.Context(), vMid2.Name)
+			require.NoError(c, err)
+			kassert.PodRunningOnNode(c, gotMid2, nodeName)
+		})
+	})
+
+	t.Run("Inter-queue preemption allows preempting  a pod that straddles the guarantee boundary", func(t *testing.T) {
+		h := kubetest.NewHarness(t, cluster)
+
+		h.CreatePriorityClasses(t,
+			kubetest.NewPC("high", 1000, true),
+			kubetest.NewPC("low", -1000, true))
+
+		nodes := h.CreateNodes(t, 1)
+		require.Len(t, nodes, 1, "Expected exactly 1 node created")
+
+		allocatableByNode := h.GetNodeAllocatable(t)
+		require.Len(t, allocatableByNode, 1, "Expected exactly 1 node")
+		require.Contains(t, allocatableByNode, nodes[0].Name)
+
+		nodeAllocatable := corev1.ResourceList{
+			corev1.ResourceCPU:    allocatableByNode[nodes[0].Name][corev1.ResourceCPU],
+			corev1.ResourceMemory: allocatableByNode[nodes[0].Name][corev1.ResourceMemory],
+		}
+
+		// Guarantee is 3/4 of node capacity; a single pod taking 4/4 exceeds the guarantee
+		// and should still be preemptable even though removing it drops usage to 0 (< 3/4).
+		threeQuarters := corev1.ResourceList{
+			corev1.ResourceCPU:    *resource.NewMilliQuantity((nodeAllocatable.Cpu().MilliValue()*3)/4, resource.DecimalSI),
+			corev1.ResourceMemory: *resource.NewQuantity((nodeAllocatable.Memory().Value()*3)/4, resource.BinarySI),
+		}
+
+		preemptAll := schedulingv1.PreemptionSpec{
+			Preempts:    schedulingv1.PreemptionEverything(),
+			PreemptedBy: schedulingv1.PreemptionEverything(),
+		}
+
+		tenantA := newQueue("tenant-a", nodeAllocatable, preemptAll)
+		tenantB := &schedulingv1.Queue{
+			Name: "tenant-b",
+			Spec: schedulingv1.QueueSpec{
+				Quota: schedulingv1.QuotaSpec{
+					Max:        nodeAllocatable,
+					Guaranteed: threeQuarters,
+				},
+				Preemption: preemptAll,
+			},
+		}
+		h.CreateQueues(t, tenantA, tenantB)
+
+		bigVictim := h.CreatePod(t,
+			kubetest.WithQueue("tenant-b"),
+			kubetest.WithPriorityClass("low"),
+			kubetest.WithDummyContainer(nodeAllocatable))
+
+		h.ScheduleOne(t)
+		kassert.Eventually(t, func(c *assert.CollectT) {
+			gotVictim, err := h.GetPod(t.Context(), bigVictim.Name)
+			require.NoError(c, err)
+			kassert.PodRunning(c, gotVictim)
+		})
+
+		gotVictim, err := h.GetPod(t.Context(), bigVictim.Name)
+		require.NoError(t, err)
+		nodeName := gotVictim.Spec.NodeName
+
+		preemptor := h.CreatePod(t,
+			kubetest.WithQueue("tenant-a"),
+			kubetest.WithPriorityClass("high"),
+			kubetest.WithDummyContainer(cpuMem("2", "1Gi")))
+
+		h.ScheduleOne(t)
+		kassert.Eventually(t, func(c *assert.CollectT) {
+			gotPreemptor, err := h.GetPod(t.Context(), preemptor.Name)
+			require.NoError(c, err)
+			kassert.PodNominatedForNode(c, gotPreemptor, nodeName)
+
+			_, err = h.GetPod(t.Context(), bigVictim.Name)
+			kassert.IsErrNotFound(c, err, "oversized victim pod should be preempted")
+		})
+
+		h.ScheduleOne(t)
+		kassert.Eventually(t, func(c *assert.CollectT) {
+			gotPreemptor, err := h.GetPod(t.Context(), preemptor.Name)
+			require.NoError(c, err)
+			kassert.PodRunningOnNode(c, gotPreemptor, nodeName)
+		})
+	})
 }

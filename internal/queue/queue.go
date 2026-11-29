@@ -25,7 +25,7 @@ type Queue struct {
 func New(name string, opts ...QueueOption) *Queue {
 	q := &Queue{
 		name:          name,
-		quota:         NewQuota(nil),
+		quota:         NewQuota(),
 		labels:        labels.Set{},
 		preemptionCfg: PreemptionConfig{},
 	}

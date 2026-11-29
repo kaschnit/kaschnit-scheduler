@@ -16,7 +16,7 @@ import (
 
 func TestQuota(t *testing.T) {
 	t.Run("quota counting", func(t *testing.T) {
-		quota := queue.NewQuota(nil)
+		quota := queue.NewQuota()
 		pod1 := newPodWithReq(corev1.ResourceList{corev1.ResourceCPU: *resource.NewQuantity(1, resource.DecimalSI)})
 		pod2 := newPodWithReq(corev1.ResourceList{corev1.ResourceCPU: *resource.NewQuantity(2, resource.DecimalSI)})
 
@@ -73,7 +73,8 @@ func TestQuota(t *testing.T) {
 	})
 
 	t.Run("WouldPutOverMax", func(t *testing.T) {
-		q := queue.NewQuota(alloc.FromResourceList(corev1.ResourceList{
+		q := queue.NewQuota()
+		q.SetMax(alloc.FromResourceList(corev1.ResourceList{
 			corev1.ResourceCPU: resource.MustParse("3"),
 		}))
 		q.AddPodIfNotPresent(newPodWithReq(corev1.ResourceList{
@@ -100,7 +101,7 @@ func TestQuota(t *testing.T) {
 	})
 
 	t.Run("DeletePodsFunc", func(t *testing.T) {
-		q := queue.NewQuota(nil)
+		q := queue.NewQuota()
 		keep := newPodWithReq(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")})
 		drop := newPodWithReq(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")})
 		q.AddPodIfNotPresent(keep, drop)
@@ -115,8 +116,12 @@ func TestQuota(t *testing.T) {
 	})
 
 	t.Run("Clone isolates mutations", func(t *testing.T) {
-		orig := queue.NewQuota(alloc.FromResourceList(corev1.ResourceList{
+		orig := queue.NewQuota()
+		orig.SetMax(alloc.FromResourceList(corev1.ResourceList{
 			corev1.ResourceCPU: resource.MustParse("4"),
+		}))
+		orig.SetGuaranteed(alloc.FromResourceList(corev1.ResourceList{
+			corev1.ResourceCPU: resource.MustParse("2"),
 		}))
 		pod1 := newPodWithReq(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")})
 		pod2 := newPodWithReq(corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")})
@@ -127,6 +132,9 @@ func TestQuota(t *testing.T) {
 		clone.SetMax(alloc.FromResourceList(corev1.ResourceList{
 			corev1.ResourceCPU: resource.MustParse("10"),
 		}))
+		clone.SetGuaranteed(alloc.FromResourceList(corev1.ResourceList{
+			corev1.ResourceCPU: resource.MustParse("8"),
+		}))
 
 		assert.True(t, clone.ContainsPod(pod2))
 		assert.False(t, orig.ContainsPod(pod2))
@@ -134,6 +142,95 @@ func TestQuota(t *testing.T) {
 		assert.True(t, orig.Max().Equal(alloc.FromResourceList(corev1.ResourceList{
 			corev1.ResourceCPU: resource.MustParse("4"),
 		})))
+		assert.True(t, orig.Guaranteed().Equal(alloc.FromResourceList(corev1.ResourceList{
+			corev1.ResourceCPU: resource.MustParse("2"),
+		})))
+	})
+
+	t.Run("IsOverGuaranteeFor", func(t *testing.T) {
+		t.Run("nil quota is always over guarantee", func(t *testing.T) {
+			var nilQuota *queue.Quota
+			assert.True(t, nilQuota.IsOverGuaranteeFor(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("1"),
+			})))
+		})
+
+		t.Run("no guarantee configured", func(t *testing.T) {
+			q := queue.NewQuota()
+
+			// Not over guarantee if nothing is used.
+			assert.False(t, q.IsOverGuaranteeFor(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("1"),
+			})))
+
+			// Add pod using 2 CPU (and implicitly, 1 pod).
+			q.AddPodIfNotPresent(newPodWithReq(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("2"),
+			}))
+
+			// Zero request quantity is skipped.
+			assert.False(t, q.IsOverGuaranteeFor(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("0"),
+			})))
+
+			// Used > 0 for requested resource means over the zero guarantee.
+			assert.True(t, q.IsOverGuaranteeFor(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("1"),
+			})))
+			// Same check but include other resources.
+			assert.True(t, q.IsOverGuaranteeFor(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse("1"),
+				corev1.ResourceMemory: resource.MustParse("1Gi"),
+			})))
+
+			// Requested resource has 0 usage means not over guarantee.
+			assert.False(t, q.IsOverGuaranteeFor(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceMemory: resource.MustParse("1Gi"),
+			})))
+		})
+
+		t.Run("guarantee configured", func(t *testing.T) {
+			q := queue.NewQuota()
+			q.SetMax(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU:              resource.MustParse("10"),
+				corev1.ResourceEphemeralStorage: resource.MustParse("5Gi"),
+			}))
+			q.SetGuaranteed(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU:              resource.MustParse("4"),
+				corev1.ResourceEphemeralStorage: resource.MustParse("4.5Gi"),
+			}))
+
+			// Used < guaranteed means is not over guarantee.
+			pod1 := newPodWithReq(corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse("2"),
+				corev1.ResourceMemory: resource.MustParse("4Gi"),
+			})
+			q.AddPodIfNotPresent(pod1)
+			assert.False(t, q.IsOverGuaranteeFor(alloc.FromPodReq(pod1)))
+
+			// Used == guaranteed means not over guarantee.
+			// Unguaranteed pods/memory in FromPodReq are ignored.
+			pod2 := newPodWithReq(corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse("2"),
+				corev1.ResourceMemory: resource.MustParse("4Gi"),
+			})
+			q.AddPodIfNotPresent(pod2)
+			assert.False(t, q.IsOverGuaranteeFor(alloc.FromPodReq(pod2)))
+
+			// Used > guaranteed -> true.
+			pod3 := newPodWithReq(corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse("1"),
+				corev1.ResourceMemory: resource.MustParse("1Gi"),
+			})
+			q.AddPodIfNotPresent(pod3)
+			assert.True(t, q.IsOverGuaranteeFor(alloc.FromPodReq(pod3)))
+
+			// Requesting only unguaranteed memory or zero CPU -> false even while CPU is over guarantee.
+			assert.False(t, q.IsOverGuaranteeFor(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceMemory: resource.MustParse("2Gi"),
+				corev1.ResourceCPU:    resource.MustParse("0"),
+			})))
+		})
 	})
 }
 

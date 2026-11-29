@@ -27,9 +27,8 @@ type Quota struct {
 }
 
 // NewQuota creates a new [Quota].
-func NewQuota(max alloc.Resources) *Quota {
+func NewQuota() *Quota {
 	return &Quota{
-		max:      max,
 		used:     make(alloc.Resources),
 		podsByID: immut.NewMap[types.UID, *corev1.Pod](),
 	}
