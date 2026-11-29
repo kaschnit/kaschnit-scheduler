@@ -101,6 +101,7 @@ func (syn *Synchronizer) addQueue(obj any) {
 
 	syn.queueMgr.Update(queueObj.Name,
 		WithQuotaMax(alloc.FromResourceList(queueObj.Spec.Quota.Max)),
+		WithQuotaGuaranteed(alloc.FromResourceList(queueObj.Spec.Quota.Guaranteed)),
 		WithLabels(labels.Set(queueObj.Labels)),
 		WithPreemptionConfig(preemptionCfg))
 }
@@ -135,6 +136,7 @@ func (syn *Synchronizer) updateQueue(oldObj, newObj any) {
 
 	syn.queueMgr.Update(newQueue.Name,
 		WithQuotaMax(alloc.FromResourceList(newQueue.Spec.Quota.Max)),
+		WithQuotaGuaranteed(alloc.FromResourceList(newQueue.Spec.Quota.Guaranteed)),
 		WithLabels(labels.Set(newQueue.Labels)),
 		WithPreemptionConfig(preemptionCfg))
 }

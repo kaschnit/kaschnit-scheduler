@@ -1,16 +1,35 @@
 package v1
 
 import (
+	"github.com/kaschnit/qsched/apis/scheduling"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+const (
+	// QueueFQRN is the fully-qualified resource name of [Queue].
+	QueueFQRN = "queues." + Version + "." + scheduling.GroupName
+)
+
+var (
+	QueueGVR = SchemeGroupVersion.WithResource("queues")
+	QueueGVK = SchemeGroupVersion.WithKind("Queue")
+)
+
+// QuotaSpec defines the quota for a [Queue].
 type QuotaSpec struct {
 	// Max is the max quota for this queue.
 	// +optional
 	Max corev1.ResourceList `json:"max,omitempty"`
+	// Guaranteed is the guaranteed quota for this queue.
+	// The guaranteed quota is the share of quota in this queue which cannot be preempted.
+	// A queue's guarantee can be no greater than its max.
+	// +optional
+	Guaranteed corev1.ResourceList `json:"guaranteed,omitempty"`
 }
 
+// PreemptionRule is a bi-directional preemption rule.
+// It defines who is allowed to preempt who.
 type PreemptionRule struct {
 	// FromPods are the pods within this queue than can preempt the selected queues/pods.
 	// If this is omitted, this queue cannot preempt any selected queues/pods.
@@ -24,13 +43,17 @@ type PreemptionRule struct {
 	ToPods *metav1.LabelSelector `json:"toPods,omitempty"`
 }
 
+// PreemptionSpec defines the preemption configuration for a [Queue].
 type PreemptionSpec struct {
 	// Preempts defines the criteria for what pods this queue's pods can preempt.
+	// +optional
 	Preempts PreemptionRule `json:"preempts,omitempty"`
 	// PreemptedBy defines the criteria for what pods can preempt this queue's pods.
+	// +optional
 	PreemptedBy PreemptionRule `json:"preemptedBy,omitempty"`
 }
 
+// QueueSpec is the [Queue]'s spec.
 type QueueSpec struct {
 	// Quota is the queue's quota settings.
 	// +optional
@@ -40,6 +63,7 @@ type QueueSpec struct {
 	Preemption PreemptionSpec `json:"preemption,omitempty"`
 }
 
+// QuotaStatus is the [Queue]'s current quota state.
 type QuotaStatus struct {
 	// EffectiveMax is the effective max resource for this queue.
 	// This takes into account unset resources, cluster capacity, etc.
@@ -50,6 +74,7 @@ type QuotaStatus struct {
 	Used corev1.ResourceList `json:"used,omitempty"`
 }
 
+// QueueStatus is the [Queue]'s status.
 type QueueStatus struct {
 	// Quota is the queue's quota status.
 	// +optional
@@ -61,13 +86,16 @@ type QueueStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 type Queue struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	// Spec is the queue's specification.
+	// +optional
 	Spec QueueSpec `json:"spec,omitempty"`
 	// Status is the queue's status.
+	// +optional
 	Status QueueStatus `json:"status,omitempty"`
 }
 

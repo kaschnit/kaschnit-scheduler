@@ -20,6 +20,8 @@ An out-of-tree kube-scheduler built using the [Scheduling Framework](https://kub
 * Quotas act as a scheduling gate, not a pod creation gate. Pods referencing a non-existent `Queue` are held unschedulable (and cannot preempt) until that `Queue` is created.
 * Quota usage is reported per queue for observability. The effective quota max (e.g. reconciliation between defined quota and cluster capacity when they conflict) is also reported. This is managed by a queue controller whose leader is elected separately from the scheduler's leader.
 * Quota being exceeded can trigger preemption.
+* Quota "max" per queue which is a hard limit on how much resource per queue can be used.
+* Quota "guarantees" per queue, which define a threshold that prevents preemption of pods in the queue if it is not exceeded.
 
 
 ### Preemption

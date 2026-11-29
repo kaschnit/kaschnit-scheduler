@@ -14,7 +14,11 @@ spec:
     singular: queue
   scope: Cluster
   versions:
-  - name: v1
+  - additionalPrinterColumns:
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1
     schema:
       openAPIV3Schema:
         properties:
@@ -251,6 +255,18 @@ spec:
               quota:
                 description: Quota is the queue's quota settings.
                 properties:
+                  guaranteed:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      Guaranteed is the guaranteed quota for this queue.
+                      The guaranteed quota is the share of quota in this queue which cannot be preempted.
+                      A queue's guarantee can be no greater than its max.
+                    type: object
                   max:
                     additionalProperties:
                       anyOf:

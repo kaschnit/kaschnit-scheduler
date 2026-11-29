@@ -334,7 +334,7 @@ func (r Resources) EqualIntersecting(other Resources) bool {
 	return true
 }
 
-// Equivalent checks if r is equivalent to other for only resources.
+// Equivalent checks if r is equivalent to other for all resources defined in both.
 // This treats nonexisting quantities the same as zero quantity.
 func (r Resources) Equivalent(other Resources) bool {
 	if r == nil {

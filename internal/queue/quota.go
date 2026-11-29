@@ -13,9 +13,11 @@ import (
 
 // Quota tracks the max and available quota.
 type Quota struct {
-	// Max is the available resources.
+	// max is the max available resources in the quota.
 	max alloc.Resources
-	// Used is the used resources.
+	// guaranteed is the guaranteed resources in the quota.
+	guaranteed alloc.Resources
+	// used is the used resources.
 	used alloc.Resources
 	// podsByID are pods that currently contribute to quota.
 	// Immutable map is used to make clones cheap and lock-free.
@@ -121,6 +123,72 @@ func (q *Quota) SetMax(max alloc.Resources) {
 	q.max = max
 }
 
+// Guaranteed gets the guaranteed quota.
+func (q *Quota) Guaranteed() alloc.Resources {
+	if q == nil {
+		return nil
+	}
+
+	q.lock.RLock()
+	defer q.lock.RUnlock()
+
+	return q.guaranteed
+}
+
+// IsOverGuarantee returns true if any resource of q is above its guarantee.
+func (q *Quota) IsOverGuaranteeFor(request alloc.Resources) bool {
+	if q == nil {
+		return true
+	}
+
+	q.lock.RLock()
+	defer q.lock.RUnlock()
+
+	if len(q.guaranteed) == 0 {
+		// No guarantee, check if any of the requested resource is used at all.
+		// If anything is used, it's over its guarantee.
+		for resName, reqQty := range request {
+			if reqQty.IsZero() {
+				continue
+			}
+
+			usedRes := q.used[resName]
+			if !usedRes.IsZero() {
+				return true
+			}
+		}
+
+		return false
+	} else {
+		// Has some guarantee, check if over for the requested resources.
+		for resName, reqQty := range request {
+			if reqQty.IsZero() {
+				continue
+			}
+
+			if guaranteedQty, ok := q.guaranteed[resName]; ok {
+				if usedRes := q.used[resName]; usedRes.Cmp(guaranteedQty) > 0 {
+					return true
+				}
+			}
+		}
+
+		return false
+	}
+}
+
+// SetGuaranteed sets the guaranteed quota to the provided guaranteed.
+func (q *Quota) SetGuaranteed(guaranteed alloc.Resources) {
+	if q == nil {
+		return
+	}
+
+	q.lock.Lock()
+	defer q.lock.Unlock()
+
+	q.guaranteed = guaranteed
+}
+
 // Used gets the used quota.
 func (q *Quota) Used() alloc.Resources {
 	if q == nil {
@@ -147,7 +215,7 @@ func (q *Quota) ContainsPod(pod *corev1.Pod) bool {
 }
 
 // WouldPutOverMax returns true if request would put the quota over its max
-// when added to the used amount.
+// for any resource when added to the used amount.
 func (q *Quota) WouldPutOverMax(request alloc.Resources) bool {
 	if q == nil {
 		// No max on q if q is nil.
@@ -158,11 +226,11 @@ func (q *Quota) WouldPutOverMax(request alloc.Resources) bool {
 	defer q.lock.RUnlock()
 
 	for name, maxQty := range q.max {
-		sum := q.used[name].DeepCopy()
+		usedAfterAdd := q.used[name].DeepCopy()
 		if reqQty, ok := request[name]; ok {
-			sum.Add(reqQty)
+			usedAfterAdd.Add(reqQty)
 		}
-		if sum.Cmp(maxQty) > 0 {
+		if usedAfterAdd.Cmp(maxQty) > 0 {
 			return true
 		}
 	}
@@ -180,9 +248,10 @@ func (q *Quota) Clone() *Quota {
 	defer q.lock.RUnlock()
 
 	return &Quota{
-		podsByID: q.podsByID, // immutable data structure
-		max:      q.max.Clone(),
-		used:     q.used.Clone(),
+		podsByID:   q.podsByID, // immutable data structure
+		max:        q.max.Clone(),
+		guaranteed: q.guaranteed.Clone(),
+		used:       q.used.Clone(),
 	}
 }
 
@@ -216,5 +285,6 @@ func (q *Quota) stringNoLock() string {
 		podsSummary = fmt.Sprintf("[%s, ... (+%d more)]", strings.Join(podSamples, ", "), q.podsByID.Len()-maxPodSamples)
 	}
 
-	return fmt.Sprintf("{Max: %s, Used: %s, Pods: %s}", q.max, q.used, podsSummary)
+	return fmt.Sprintf("{Max: %s, Guaranteed: %s, Used: %s, Pods: %s}",
+		q.max, q.guaranteed, q.used, podsSummary)
 }

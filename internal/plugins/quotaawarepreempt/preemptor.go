@@ -214,7 +214,15 @@ func (p *preemptor) SelectVictimsOnNode(
 		"numPotentialVictims", len(potentialVictims))
 
 	// Simulate removal of potential victims from node.
+	// Also snapshot potential victim queue usage.
+	usageByQueueSnapshot := make(map[string]alloc.Resources)
 	for _, victimInfo := range potentialVictims {
+		victimQName := podutil.GetQueueName(victimInfo.GetPod())
+		if _, ok := usageByQueueSnapshot[victimQName]; !ok {
+			victimQ := queueSnapshot.QueueMgr.GetByName(victimQName)
+			usageByQueueSnapshot[victimQName] = victimQ.Quota().Used().Clone()
+		}
+
 		if err := removePod(victimInfo); err != nil {
 			return nil, 0, fwk.AsStatus(err)
 		}

@@ -1,6 +1,8 @@
 package quotaawarepreempt
 
 import (
+	"slices"
+
 	"github.com/kaschnit/qsched/internal/alloc"
 	"github.com/kaschnit/qsched/internal/podutil"
 	"github.com/kaschnit/qsched/internal/queue"
@@ -11,6 +13,7 @@ import (
 )
 
 type PreemptEvaluator interface {
+	FindPotentialPreemptVictims(pods []fwk.PodInfo) []fwk.PodInfo
 	CanPodPreemptOthers() bool
 	CanPreemptPod(victim *corev1.Pod) bool
 	WouldBeOverMaxQuota() bool
@@ -50,21 +53,6 @@ func NewPreemptEvaluator(queueMgr *queue.Manager, preemptor *corev1.Pod) Preempt
 	}
 }
 
-// FindPotentialPreemptVictims identifies all potential preemption victims for the preemptor.
-func FindPotentialPreemptVictims(pe PreemptEvaluator, pods []fwk.PodInfo) []fwk.PodInfo {
-	if !pe.CanPodPreemptOthers() {
-		return nil
-	}
-
-	var potentialVictims []fwk.PodInfo
-	for _, victimInfo := range pods {
-		if pe.CanPreemptPod(victimInfo.GetPod()) {
-			potentialVictims = append(potentialVictims, victimInfo)
-		}
-	}
-	return potentialVictims
-}
-
 // queuePreemptEvaluator evaluates preemption for pods belonging to queues.
 type queuePreemptEvaluator struct {
 	queueMgr     *queue.Manager
@@ -72,6 +60,43 @@ type queuePreemptEvaluator struct {
 	queue        *queue.Queue
 	podPrio      int32
 	requestedRes alloc.Resources
+}
+
+func (qp queuePreemptEvaluator) FindPotentialPreemptVictims(pods []fwk.PodInfo) []fwk.PodInfo {
+	if !qp.CanPodPreemptOthers() {
+		return nil
+	}
+
+	// Sort in ascending priority order so we choose lower-priority victims first.
+	// This ensures that stopping potential victim selection due to guarantee is done
+	// before selecting the more-important pods.
+	pods = slices.Clone(pods)
+	slices.SortFunc(pods, func(a, b fwk.PodInfo) int {
+		return podutil.CompareImportanceAsc(a.GetPod(), b.GetPod())
+	})
+
+	queueMgrSnapshot := qp.queueMgr.Clone()
+
+	var potentialVictims []fwk.PodInfo
+	for _, victimInfo := range pods {
+		if qp.CanPreemptPod(victimInfo.GetPod()) {
+			victimQ := queueMgrSnapshot.Get(victimInfo.GetPod())
+			if victimQ.Name() == qp.queue.Name() {
+				// Same queue, no over-guarantee check; guarantee does not gate
+				// preemptability within the same queue.
+				potentialVictims = append(potentialVictims, victimInfo)
+			} else {
+				// Different queue, ensure above guarantee before preempting.
+				victimRes := alloc.FromPodReq(victimInfo.GetPod())
+				if victimQ.Quota().IsOverGuaranteeFor(victimRes) {
+					_ = queueMgrSnapshot.DeletePodIfPresent(victimInfo.GetPod())
+					potentialVictims = append(potentialVictims, victimInfo)
+				}
+			}
+		}
+	}
+
+	return potentialVictims
 }
 
 // CanPodPreemptOthers returns whether the pod is allowed to preempt other pods.
@@ -125,6 +150,15 @@ func (qp queuePreemptEvaluator) CanPreemptPod(victim *corev1.Pod) bool {
 		return false
 	}
 
+	// Is victim queue a different queue than preemptor using above its guaranteed quota?
+	// Does not apply if it's the same queue; can preempt within the same queue when below guarantee.
+	if qp.queue.Name() != victimQ.Name() {
+		victimRes := alloc.FromPodReq(victim)
+		if !victimQ.Quota().IsOverGuaranteeFor(victimRes) {
+			return false
+		}
+	}
+
 	victimPreemptionCfg := victimQ.PreemptionConfig()
 	// Can victimQ be preempted at all?
 	if !victimPreemptionCfg.PreemptedBy.CanBePreempted() {
@@ -153,6 +187,20 @@ func (qp queuePreemptEvaluator) WouldBeOverMaxQuota() bool {
 type vanillaPreemptEvaluator struct {
 	pod     *corev1.Pod
 	podPrio int32
+}
+
+func (vp vanillaPreemptEvaluator) FindPotentialPreemptVictims(pods []fwk.PodInfo) []fwk.PodInfo {
+	if !vp.CanPodPreemptOthers() {
+		return nil
+	}
+
+	var potentialVictims []fwk.PodInfo
+	for _, victimInfo := range pods {
+		if vp.CanPreemptPod(victimInfo.GetPod()) {
+			potentialVictims = append(potentialVictims, victimInfo)
+		}
+	}
+	return potentialVictims
 }
 
 func (vp vanillaPreemptEvaluator) CanPodPreemptOthers() bool {
@@ -189,6 +237,7 @@ func (vp vanillaPreemptEvaluator) WouldBeOverMaxQuota() bool {
 // noopPreemptEvaluator denies all preemption (e.g. nil pod or unresolved queue).
 type noopPreemptEvaluator struct{}
 
-func (noopPreemptEvaluator) CanPodPreemptOthers() bool        { return false }
-func (noopPreemptEvaluator) CanPreemptPod(*corev1.Pod) bool   { return false }
-func (noopPreemptEvaluator) WouldBeOverMaxQuota() bool        { return false }
+func (noopPreemptEvaluator) FindPotentialPreemptVictims(pods []fwk.PodInfo) []fwk.PodInfo { return nil }
+func (noopPreemptEvaluator) CanPodPreemptOthers() bool                                    { return false }
+func (noopPreemptEvaluator) CanPreemptPod(*corev1.Pod) bool                               { return false }
+func (noopPreemptEvaluator) WouldBeOverMaxQuota() bool                                    { return false }

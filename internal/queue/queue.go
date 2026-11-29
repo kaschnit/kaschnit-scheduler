@@ -132,6 +132,17 @@ func WithQuotaMax(max alloc.Resources) QueueOption {
 	}
 }
 
+// WithQuotaGuaranteed configures the guaranteed quota of the queue.
+func WithQuotaGuaranteed(guaranteed alloc.Resources) QueueOption {
+	return func(q *Queue) {
+		if q == nil {
+			return
+		}
+
+		q.quota.SetGuaranteed(guaranteed)
+	}
+}
+
 // WithLabels sets the labels of the queue.
 func WithLabels(lbls labels.Labels) QueueOption {
 	return func(q *Queue) {

@@ -13,8 +13,6 @@ import (
 const (
 	// Version is this API version.
 	Version = "v1"
-	// QueueFQRN is the fully-qualified resource name of [Queue].
-	QueueFQRN = "queues." + Version + "." + scheduling.GroupName
 )
 
 var (

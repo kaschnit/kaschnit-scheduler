@@ -7,6 +7,7 @@ import (
 
 	schedv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
 	"github.com/kaschnit/qsched/internal/plugins/quotaawarepreempt"
+	"github.com/kaschnit/qsched/internal/queue"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -32,24 +33,26 @@ func TestEventsToRegister_QueueingHints(t *testing.T) {
 	logger, _ := ktesting.NewTestContext(t)
 	plugin := &quotaawarepreempt.Plugin{}
 
+	qm := queue.NewManager()
+
 	events, err := plugin.EventsToRegister(t.Context())
 	require.NoError(t, err)
 
-	podQ := makeTestPod("pending", "q-a", 10, nil)
-	podUnqueued := makeTestPod("pending-vanilla", "", 10, nil)
+	podQ := registerTestPod(qm, "pending", "q-a", 10, nil)
+	podUnqueued := registerTestPod(qm, "pending-vanilla", "", 10, nil)
 
 	t.Run("AssignedPod delete requeues only pods in the same queue", func(t *testing.T) {
 		hintFn := findEventHint(t, events, fwk.AssignedPod)
 
-		hint, err := hintFn(logger, podQ, makeTestPod("del-same", "q-a", 10, nil), nil)
+		hint, err := hintFn(logger, podQ, registerTestPod(qm, "del-same", "q-a", 10, nil), nil)
 		require.NoError(t, err)
 		assert.Equal(t, fwk.Queue, hint)
 
-		hint, err = hintFn(logger, podQ, makeTestPod("del-other", "q-b", 10, nil), nil)
+		hint, err = hintFn(logger, podQ, registerTestPod(qm, "del-other", "q-b", 10, nil), nil)
 		require.NoError(t, err)
 		assert.Equal(t, fwk.QueueSkip, hint)
 
-		hint, err = hintFn(logger, podUnqueued, makeTestPod("del-unqueued", "", 10, nil), nil)
+		hint, err = hintFn(logger, podUnqueued, registerTestPod(qm, "del-unqueued", "", 10, nil), nil)
 		require.NoError(t, err)
 		assert.Equal(t, fwk.QueueSkip, hint)
 	})
@@ -57,7 +60,7 @@ func TestEventsToRegister_QueueingHints(t *testing.T) {
 	t.Run("TargetPod update requeues on queue label or request change", func(t *testing.T) {
 		hintFn := findEventHint(t, events, fwk.TargetPod)
 
-		oldPod := makeTestPod("pending", "q-a", 10, map[string]string{"app": "v1"})
+		oldPod := registerTestPod(qm, "pending", "q-a", 10, map[string]string{"app": "v1"})
 		oldPod.Spec.Containers = []corev1.Container{{
 			Resources: corev1.ResourceRequirements{
 				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
@@ -72,7 +75,7 @@ func TestEventsToRegister_QueueingHints(t *testing.T) {
 		assert.Equal(t, fwk.QueueSkip, hint)
 
 		// Queue label change -> queue.
-		movedQPod := makeTestPod("pending", "q-b", 10, map[string]string{"app": "v1"})
+		movedQPod := registerTestPod(qm, "pending", "q-b", 10, map[string]string{"app": "v1"})
 		movedQPod.Spec.Containers = oldPod.Spec.Containers
 		hint, err = hintFn(logger, movedQPod, oldPod, movedQPod)
 		require.NoError(t, err)

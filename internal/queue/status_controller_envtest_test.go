@@ -4,8 +4,6 @@ package queue_test
 
 import (
 	"context"
-	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -15,6 +13,7 @@ import (
 	schedinformers "github.com/kaschnit/qsched/client/informers/externalversions"
 	"github.com/kaschnit/qsched/internal/alloc"
 	"github.com/kaschnit/qsched/internal/queue"
+	"github.com/kaschnit/qsched/internal/testutil/kubetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -23,33 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/envtest"
 )
-
-func startStatusEnvTest(t *testing.T) *rest.Config {
-	t.Helper()
-
-	_, thisFile, _, ok := runtime.Caller(0)
-	require.True(t, ok, "failed to locate repository root")
-	rootDir := filepath.Dir(filepath.Dir(filepath.Dir(thisFile)))
-
-	env := &envtest.Environment{
-		CRDInstallOptions: envtest.CRDInstallOptions{
-			Paths: []string{
-				filepath.Join(rootDir, "charts", "qsched", "templates", "scheduling.qsched.io_queues.yaml"),
-			},
-		},
-	}
-
-	cfg, err := env.Start()
-	require.NoError(t, err, "failed to start envtest")
-	t.Cleanup(func() {
-		require.NoError(t, env.Stop(), "failed to stop envtest")
-	})
-
-	return cfg
-}
 
 func createNodeWithAllocatable(
 	t *testing.T,
@@ -74,12 +47,12 @@ func createNodeWithAllocatable(
 }
 
 func TestStatusController_EnvTest(t *testing.T) {
-	restCfg := startStatusEnvTest(t)
+	cluster := kubetest.StartEnvTestCluster(t)
 
-	k8sClient, err := kubernetes.NewForConfig(restCfg)
+	k8sClient, err := kubernetes.NewForConfig(cluster.RESTConfig())
 	require.NoError(t, err)
 
-	schedClient, err := schedclients.NewForConfig(restCfg)
+	schedClient, err := schedclients.NewForConfig(cluster.RESTConfig())
 	require.NoError(t, err)
 
 	t.Run("reconciles Used, EffectiveMax, and keeps generation stable across pod/node/spec changes", func(t *testing.T) {
