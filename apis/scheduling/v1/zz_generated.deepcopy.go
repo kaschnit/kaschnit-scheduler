@@ -183,6 +183,13 @@ func (in *QuotaStatus) DeepCopyInto(out *QuotaStatus) {
 			(*out)[key] = val.DeepCopy()
 		}
 	}
+	if in.EffectiveGuaranteed != nil {
+		in, out := &in.EffectiveGuaranteed, &out.EffectiveGuaranteed
+		*out = make(corev1.ResourceList, len(*in))
+		for key, val := range *in {
+			(*out)[key] = val.DeepCopy()
+		}
+	}
 	if in.Used != nil {
 		in, out := &in.Used, &out.Used
 		*out = make(corev1.ResourceList, len(*in))

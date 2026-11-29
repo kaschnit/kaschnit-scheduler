@@ -69,6 +69,10 @@ type QuotaStatus struct {
 	// This takes into account unset resources, cluster capacity, etc.
 	// +optional
 	EffectiveMax corev1.ResourceList `json:"effectiveMax,omitempty"`
+	// EffectiveGuaranteed is the effective guaranteed resource for this queue.
+	// This takes into account unset resources (0), max quota, cluster capacity, etc.
+	// +optional
+	EffectiveGuaranteed corev1.ResourceList `json:"effectiveGuaranteed,omitempty"`
 	// Used is the used quota for this queue.
 	// +optional
 	Used corev1.ResourceList `json:"used,omitempty"`

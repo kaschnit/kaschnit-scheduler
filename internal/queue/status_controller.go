@@ -362,13 +362,17 @@ func (sc *StatusController) reconcileQueue(ctx context.Context, q *Queue, cluste
 	logger := klog.FromContext(ctx).WithValues("queue", q.Name())
 
 	desiredEffectiveMax := clusterTotalRes.TakeMinExisting(q.Quota().Max())
+	desiredEffectiveGuaranteed := desiredEffectiveMax.TakeMinOrZero(q.Quota().Guaranteed())
 	desiredUsed := q.Quota().Used()
 
 	if sc.queueLister != nil {
 		if current, err := sc.queueLister.Get(q.Name()); err == nil {
 			curEffectiveMax := alloc.FromResourceList(current.Status.Quota.EffectiveMax)
+			curEffectiveGuaranteed := alloc.FromResourceList(current.Status.Quota.EffectiveGuaranteed)
 			curUsed := alloc.FromResourceList(current.Status.Quota.Used)
-			if curEffectiveMax.Equal(desiredEffectiveMax) && curUsed.Equal(desiredUsed) {
+			if curEffectiveMax.Equal(desiredEffectiveMax) &&
+				curEffectiveGuaranteed.Equal(desiredEffectiveGuaranteed) &&
+				curUsed.Equal(desiredUsed) {
 				return
 			}
 		}
@@ -377,8 +381,9 @@ func (sc *StatusController) reconcileQueue(ctx context.Context, q *Queue, cluste
 	statusPatch := schedv1.Queue{
 		Status: schedv1.QueueStatus{
 			Quota: schedv1.QuotaStatus{
-				EffectiveMax: desiredEffectiveMax.ToResourceList(),
-				Used:         desiredUsed.ToResourceList(),
+				EffectiveMax:        desiredEffectiveMax.ToResourceList(),
+				EffectiveGuaranteed: desiredEffectiveGuaranteed.ToResourceList(),
+				Used:                desiredUsed.ToResourceList(),
 			},
 		},
 	}

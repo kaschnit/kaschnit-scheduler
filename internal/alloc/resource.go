@@ -129,6 +129,27 @@ func (r Resources) TakeMinExisting(other Resources) Resources {
 	return newRes
 }
 
+// TakeMinOrZero takes the minimum of resources between r and other for every
+// resource defined in r. If a resource defined in r is not defined in other
+// (or is negative in other), it is set to 0.
+// This does not mutate r.
+func (r Resources) TakeMinOrZero(other Resources) Resources {
+	newRes := make(Resources, len(r))
+	for name, qty := range r {
+		otherQty, ok := other[name]
+		if !ok || otherQty.Sign() < 0 {
+			newRes[name] = resource.Quantity{}
+			continue
+		}
+		if qty.Cmp(otherQty) < 0 {
+			newRes[name] = qty.DeepCopy()
+			continue
+		}
+		newRes[name] = otherQty.DeepCopy()
+	}
+	return newRes
+}
+
 // Plus returns these resources added to the other.
 // This does not mutate r.
 func (r Resources) Plus(other Resources) Resources {

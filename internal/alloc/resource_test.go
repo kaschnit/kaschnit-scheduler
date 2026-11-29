@@ -159,6 +159,28 @@ func TestResourcesTakeMinExisting(t *testing.T) {
 	}))
 }
 
+func TestResourcesTakeMinOrZero(t *testing.T) {
+	effectiveMax := alloc.Resources{
+		alloc.ResourceNameCPU:    resource.MustParse("8"),
+		alloc.ResourceNameMemory: resource.MustParse("16Gi"),
+	}
+	guaranteed := alloc.Resources{
+		alloc.ResourceNameCPU: resource.MustParse("10"),
+		"nvidia.com/gpu":      resource.MustParse("2"),
+	}
+
+	effective := effectiveMax.TakeMinOrZero(guaranteed)
+	assert.True(t, effective.Equal(alloc.Resources{
+		alloc.ResourceNameCPU:    resource.MustParse("8"),
+		alloc.ResourceNameMemory: resource.MustParse("0"),
+	}))
+	// Original effectiveMax must not be mutated.
+	assert.True(t, effectiveMax.Equal(alloc.Resources{
+		alloc.ResourceNameCPU:    resource.MustParse("8"),
+		alloc.ResourceNameMemory: resource.MustParse("16Gi"),
+	}))
+}
+
 func TestResourcesEqual(t *testing.T) {
 	a := alloc.Resources{
 		alloc.ResourceNameCPU: resource.MustParse("1000m"),

@@ -167,6 +167,10 @@ func TestStatusController(t *testing.T) {
 			corev1.ResourceCPU:    resource.MustParse("4"),
 			corev1.ResourceMemory: resource.MustParse("4Gi"),
 		})))
+		assert.True(t, alloc.FromResourceList(initial.Status.Quota.EffectiveGuaranteed).Equal(alloc.FromResourceList(corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("0"),
+			corev1.ResourceMemory: resource.MustParse("0"),
+		})))
 
 		countBeforeBurst := patcher.count()
 
@@ -302,7 +306,7 @@ func TestStatusController(t *testing.T) {
 		}, 2*time.Second, 15*time.Millisecond)
 	})
 
-	t.Run("updates EffectiveMax on node/spec changes and ignores non-allocatable or status-only updates", func(t *testing.T) {
+	t.Run("updates EffectiveMax and EffectiveGuaranteed on node/spec changes and ignores non-allocatable or status-only updates", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 
@@ -310,7 +314,10 @@ func TestStatusController(t *testing.T) {
 			Name: "node-1",
 			UID:  uuid.NewUUID(),
 			Status: corev1.NodeStatus{
-				Allocatable: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("4")},
+				Allocatable: corev1.ResourceList{
+					corev1.ResourceCPU:    resource.MustParse("4"),
+					corev1.ResourceMemory: resource.MustParse("8Gi"),
+				},
 			},
 		}
 		qObj := &schedv1.Queue{
@@ -318,13 +325,21 @@ func TestStatusController(t *testing.T) {
 			Generation: 1,
 			Spec: schedv1.QueueSpec{
 				Quota: schedv1.QuotaSpec{
-					Max: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("10")},
+					Max:        corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("10")},
+					Guaranteed: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("7")},
 				},
 			},
 			// Pre-populate matching status so initial reconcile is skipped.
 			Status: schedv1.QueueStatus{
 				Quota: schedv1.QuotaStatus{
-					EffectiveMax: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("4")},
+					EffectiveMax: corev1.ResourceList{
+						corev1.ResourceCPU:    resource.MustParse("4"),
+						corev1.ResourceMemory: resource.MustParse("8Gi"),
+					},
+					EffectiveGuaranteed: corev1.ResourceList{
+						corev1.ResourceCPU:    resource.MustParse("4"),
+						corev1.ResourceMemory: resource.MustParse("0"),
+					},
 				},
 			},
 		}
@@ -362,12 +377,16 @@ func TestStatusController(t *testing.T) {
 			return patcher.callCount() > 0
 		}, 150*time.Millisecond, 15*time.Millisecond)
 
-		// Adding a second node raises cluster total to 8 CPU -> EffectiveMax becomes 8 CPU.
+		// Adding a second node raises cluster total to 8 CPU -> EffectiveMax becomes 8 CPU,
+		// and EffectiveGuaranteed unclamps from 4 CPU up to its configured 7 CPU (memory stays 0).
 		_, err = k8sClient.CoreV1().Nodes().Create(ctx, &corev1.Node{
 			Name: "node-2",
 			UID:  uuid.NewUUID(),
 			Status: corev1.NodeStatus{
-				Allocatable: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("4")},
+				Allocatable: corev1.ResourceList{
+					corev1.ResourceCPU:    resource.MustParse("4"),
+					corev1.ResourceMemory: resource.MustParse("8Gi"),
+				},
 			},
 		}, metav1.CreateOptions{})
 		require.NoError(t, err)
@@ -376,11 +395,16 @@ func TestStatusController(t *testing.T) {
 			if patcher.count() == 0 {
 				return false
 			}
-			cpuQty := patcher.last().Status.Quota.EffectiveMax[corev1.ResourceCPU]
-			return cpuQty.Cmp(resource.MustParse("8")) == 0
+			quota := patcher.last().Status.Quota
+			effMaxCPU := quota.EffectiveMax[corev1.ResourceCPU]
+			effGuarCPU := quota.EffectiveGuaranteed[corev1.ResourceCPU]
+			effGuarMem := quota.EffectiveGuaranteed[corev1.ResourceMemory]
+			return effMaxCPU.Cmp(resource.MustParse("8")) == 0 &&
+				effGuarCPU.Cmp(resource.MustParse("7")) == 0 &&
+				effGuarMem.IsZero()
 		}, 2*time.Second, 15*time.Millisecond)
 
-		// Lowering Queue.Spec.Quota.Max (with bumped Generation) lowers EffectiveMax to 6 CPU.
+		// Lowering Queue.Spec.Quota.Max to 6 CPU clamps both EffectiveMax and EffectiveGuaranteed to 6 CPU.
 		specUpdatedQ := statusOnlyQ.DeepCopy()
 		specUpdatedQ.Generation = 2
 		specUpdatedQ.Spec.Quota.Max[corev1.ResourceCPU] = resource.MustParse("6")
@@ -388,8 +412,11 @@ func TestStatusController(t *testing.T) {
 		require.NoError(t, err)
 
 		require.Eventually(t, func() bool {
-			cpuQty := patcher.last().Status.Quota.EffectiveMax[corev1.ResourceCPU]
-			return cpuQty.Cmp(resource.MustParse("6")) == 0
+			quota := patcher.last().Status.Quota
+			effMaxCPU := quota.EffectiveMax[corev1.ResourceCPU]
+			effGuarCPU := quota.EffectiveGuaranteed[corev1.ResourceCPU]
+			return effMaxCPU.Cmp(resource.MustParse("6")) == 0 &&
+				effGuarCPU.Cmp(resource.MustParse("6")) == 0
 		}, 2*time.Second, 15*time.Millisecond)
 	})
 

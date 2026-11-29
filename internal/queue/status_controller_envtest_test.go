@@ -95,7 +95,8 @@ func TestStatusController_EnvTest(t *testing.T) {
 			corev1.ResourceMemory: resource.MustParse("8Gi"),
 		})
 
-		// Create Queue with max 10 CPU, 6Gi memory -> EffectiveMax should be min(cluster, max) = 4 CPU, 6Gi.
+		// Create Queue with max 10 CPU, 6Gi memory and guaranteed 6 CPU (memory omitted) ->
+		// EffectiveMax = min(cluster, max) = 4 CPU, 6Gi; EffectiveGuaranteed = 4 CPU, 0 memory.
 		createdQ, err := schedClient.SchedulingV1().Queues().Create(ctx, &schedv1.Queue{
 			Name: "tenant-a",
 			Spec: schedv1.QueueSpec{
@@ -103,6 +104,9 @@ func TestStatusController_EnvTest(t *testing.T) {
 					Max: corev1.ResourceList{
 						corev1.ResourceCPU:    resource.MustParse("10"),
 						corev1.ResourceMemory: resource.MustParse("6Gi"),
+					},
+					Guaranteed: corev1.ResourceList{
+						corev1.ResourceCPU: resource.MustParse("6"),
 					},
 				},
 			},
@@ -117,6 +121,10 @@ func TestStatusController_EnvTest(t *testing.T) {
 				corev1.ResourceCPU:    resource.MustParse("4"),
 				corev1.ResourceMemory: resource.MustParse("6Gi"),
 			})), "got EffectiveMax=%v", got.Status.Quota.EffectiveMax)
+			assert.True(c, alloc.FromResourceList(got.Status.Quota.EffectiveGuaranteed).Equal(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse("4"),
+				corev1.ResourceMemory: resource.MustParse("0"),
+			})), "got EffectiveGuaranteed=%v", got.Status.Quota.EffectiveGuaranteed)
 			assert.Equal(c, initialGen, got.Generation, "status patch must not bump metadata.generation")
 		}, 5*time.Second, 50*time.Millisecond)
 
@@ -177,9 +185,14 @@ func TestStatusController_EnvTest(t *testing.T) {
 				corev1.ResourceCPU:    resource.MustParse("8"),
 				corev1.ResourceMemory: resource.MustParse("6Gi"),
 			})), "got EffectiveMax=%v", got.Status.Quota.EffectiveMax)
+			assert.True(c, alloc.FromResourceList(got.Status.Quota.EffectiveGuaranteed).Equal(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse("6"),
+				corev1.ResourceMemory: resource.MustParse("0"),
+			})), "got EffectiveGuaranteed=%v", got.Status.Quota.EffectiveGuaranteed)
 		}, 5*time.Second, 50*time.Millisecond)
 
-		// Update Queue.Spec.Quota.Max to 5 CPU, 4Gi -> Generation increments and EffectiveMax becomes 5 CPU, 4Gi.
+		// Update Queue.Spec.Quota.Max to 5 CPU, 4Gi -> Generation increments and EffectiveMax becomes 5 CPU, 4Gi
+		// (clamping EffectiveGuaranteed down to 5 CPU).
 		latestQ, err := schedClient.SchedulingV1().Queues().Get(ctx, "tenant-a", metav1.GetOptions{})
 		require.NoError(t, err)
 		latestQ.Spec.Quota.Max[corev1.ResourceCPU] = resource.MustParse("5")
@@ -195,6 +208,10 @@ func TestStatusController_EnvTest(t *testing.T) {
 				corev1.ResourceCPU:    resource.MustParse("5"),
 				corev1.ResourceMemory: resource.MustParse("4Gi"),
 			})), "got EffectiveMax=%v", got.Status.Quota.EffectiveMax)
+			assert.True(c, alloc.FromResourceList(got.Status.Quota.EffectiveGuaranteed).Equal(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse("5"),
+				corev1.ResourceMemory: resource.MustParse("0"),
+			})), "got EffectiveGuaranteed=%v", got.Status.Quota.EffectiveGuaranteed)
 		}, 5*time.Second, 50*time.Millisecond)
 	})
 

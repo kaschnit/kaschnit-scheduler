@@ -284,6 +284,17 @@ spec:
               quota:
                 description: Quota is the queue's quota status.
                 properties:
+                  effectiveGuaranteed:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      EffectiveGuaranteed is the effective guaranteed resource for this queue.
+                      This takes into account unset resources (0), max quota, cluster capacity, etc.
+                    type: object
                   effectiveMax:
                     additionalProperties:
                       anyOf:
