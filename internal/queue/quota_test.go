@@ -231,6 +231,32 @@ func TestQuota(t *testing.T) {
 				corev1.ResourceCPU:    resource.MustParse("0"),
 			})))
 		})
+
+		t.Run("guaranteed clamped to max", func(t *testing.T) {
+			q := queue.NewQuota()
+			q.SetMax(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("2"),
+			}))
+			q.SetGuaranteed(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("4"),
+			}))
+
+			// Used = 2 CPU == clamped guarantee (min(4, 2) = 2) -> false.
+			q.AddPodIfNotPresent(newPodWithReq(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("2"),
+			}))
+			assert.False(t, q.IsOverGuaranteeFor(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("1"),
+			})))
+
+			// Used = 3 CPU > clamped guarantee (2), even though 3 < raw guaranteed (4) -> true.
+			q.AddPodIfNotPresent(newPodWithReq(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("1"),
+			}))
+			assert.True(t, q.IsOverGuaranteeFor(alloc.FromResourceList(corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("1"),
+			})))
+		})
 	})
 }
 

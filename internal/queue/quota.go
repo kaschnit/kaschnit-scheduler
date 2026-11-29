@@ -135,6 +135,8 @@ func (q *Quota) Guaranteed() alloc.Resources {
 }
 
 // IsOverGuarantee returns true if any resource of q is above its guarantee.
+// This does not use any of the values of request; it only uses the names of the
+// resources specified by request to check used vs guaranteed for those named resources.
 func (q *Quota) IsOverGuaranteeFor(request alloc.Resources) bool {
 	if q == nil {
 		return true
@@ -166,7 +168,12 @@ func (q *Quota) IsOverGuaranteeFor(request alloc.Resources) bool {
 			}
 
 			if guaranteedQty, ok := q.guaranteed[resName]; ok {
-				if usedRes := q.used[resName]; usedRes.Cmp(guaranteedQty) > 0 {
+				// Guarantee>Max does not make sense; clamp the guarantee to the max before using it.
+				if maxQty, hasMax := q.max[resName]; hasMax && maxQty.Cmp(guaranteedQty) < 0 {
+					guaranteedQty = maxQty
+				}
+				// If any used quantity from the request is greater than the guarantee, it is over guarantee.
+				if usedQty := q.used[resName]; usedQty.Cmp(guaranteedQty) > 0 {
 					return true
 				}
 			}
