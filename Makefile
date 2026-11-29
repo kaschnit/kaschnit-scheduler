@@ -190,7 +190,7 @@ test-envtest: $(GEN_STAMP) | $(LOCALBIN_DIR) ## Run envtest tests.
 	$(GO) test -tags=envtest $(TESTFLAGS) $(TESTTARGET)
 
 .PHONY: test-e2e
-test-e2e: TESTFLAGS := -v -race -parallel 4
+test-e2e: TESTFLAGS := -v -race -parallel 2
 test-e2e: TESTTARGET := ./test/e2e/...
 test-e2e: $(GEN_STAMP) ## Run e2e tests.
 	$(GO) test -tags=e2e $(TESTFLAGS) $(TESTTARGET)
