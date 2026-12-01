@@ -1,0 +1,153 @@
+//go:build unit
+
+package workloadordersort_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/kaschnit/qsched/internal/plugins/workloadordersort"
+	"github.com/kaschnit/qsched/internal/testutil/kubetest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/informers"
+	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/tools/events"
+	configv1 "k8s.io/kube-scheduler/config/v1"
+	"k8s.io/kubernetes/pkg/scheduler/framework/plugins/defaultbinder"
+	"k8s.io/kubernetes/pkg/scheduler/framework/plugins/queuesort"
+	fwkruntime "k8s.io/kubernetes/pkg/scheduler/framework/runtime"
+	"k8s.io/kubernetes/pkg/scheduler/profile"
+	"sigs.k8s.io/yaml"
+)
+
+func TestChartQueueSortProfiles(t *testing.T) {
+	tests := []struct {
+		name         string
+		values       string
+		wantSort     string
+		wantProfiles int
+		wantErr      string
+	}{
+		{
+			name:         "default profile",
+			wantSort:     workloadordersort.PluginName,
+			wantProfiles: 1,
+		},
+		{
+			name: "opt out",
+			values: `
+scheduler:
+  profiles:
+    qsched:
+      plugins:
+        queueSort: null
+`,
+			wantSort:     queuesort.Name,
+			wantProfiles: 1,
+		},
+		{
+			name: "multiple matching profiles",
+			values: `
+scheduler:
+  profiles:
+    another:
+      plugins:
+        queueSort:
+          enabled:
+          - name: WorkloadOrderSort
+          disabled:
+          - name: PrioritySort
+`,
+			wantSort:     workloadordersort.PluginName,
+			wantProfiles: 2,
+		},
+		{
+			name: "multiple profiles opt out",
+			values: `
+scheduler:
+  profiles:
+    qsched:
+      plugins:
+        queueSort: null
+    another:
+      plugins: {}
+`,
+			wantSort:     queuesort.Name,
+			wantProfiles: 2,
+		},
+		{
+			name: "multiple profiles with different queue sorts",
+			values: `
+scheduler:
+  profiles:
+    another:
+      plugins: {}
+`,
+			wantErr: "different queue sort plugins",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := []string{
+				"tool", "helm.sh/helm/v4/cmd/helm", "template", "qsched",
+				"../../../charts/qsched", "--namespace", "qsched",
+				"--show-only", "templates/scheduler-config.yaml",
+			}
+			if tt.values != "" {
+				valuesPath := filepath.Join(t.TempDir(), "values.yaml")
+				require.NoError(t, os.WriteFile(valuesPath, []byte(tt.values), 0o600))
+				args = append(args, "--values", valuesPath)
+			}
+			output, err := exec.CommandContext(t.Context(), "go", args...).CombinedOutput()
+			require.NoError(t, err, "%s", output)
+
+			var configMap struct {
+				Data map[string]string `json:"data"`
+			}
+			require.NoError(t, yaml.Unmarshal(output, &configMap))
+			var chartConfig configv1.KubeSchedulerConfiguration
+			require.NoError(t, yaml.Unmarshal([]byte(configMap.Data["scheduler-config.yaml"]), &chartConfig))
+
+			// Exercise the rendered queue-sort configuration with the default binder,
+			// without starting unrelated scheduling plugins.
+			apiConfig, err := kubetest.ToConfigAPIWithDefaults(chartConfig)
+			require.NoError(t, err)
+			for i := range apiConfig.Profiles {
+				plugins := apiConfig.Profiles[i].Plugins
+				multiPoint := plugins.MultiPoint.Enabled[:0]
+				for _, plugin := range plugins.MultiPoint.Enabled {
+					if plugin.Name == queuesort.Name || plugin.Name == defaultbinder.Name {
+						multiPoint = append(multiPoint, plugin)
+					}
+				}
+				plugins.MultiPoint.Enabled = multiPoint
+				apiConfig.Profiles[i].PluginConfig = nil
+			}
+
+			registry := fwkruntime.Registry{
+				queuesort.Name:     queuesort.New,
+				defaultbinder.Name: defaultbinder.New,
+			}
+			require.NoError(t, workloadordersort.Register(registry))
+			factory := informers.NewSharedInformerFactory(fake.NewSimpleClientset(), 0)
+			profiles, err := profile.NewMap(t.Context(), apiConfig.Profiles, registry,
+				func(string) events.EventRecorderLogger { return events.NewFakeRecorder(10) },
+				fwkruntime.WithInformerFactory(factory))
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, profiles.Close()) })
+			require.Len(t, profiles, tt.wantProfiles)
+			for _, framework := range profiles {
+				require.Len(t, framework.ListPlugins().QueueSort.Enabled, 1)
+				assert.Equal(t, tt.wantSort, framework.ListPlugins().QueueSort.Enabled[0].Name)
+			}
+		})
+	}
+}

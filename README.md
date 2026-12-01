@@ -33,6 +33,22 @@ What do I do with this plugin?
 * Granular preemption - flexibly define which pods can preempt, which pods can be preempted, and who can preempt who, via standard label selectors.
 * Both-sides preemption consent - for pod A to preempt pod B, A's queue must opt-in to allow preempting B, and B's queue must opt-in to allow being preempted by pod A. This can work whether or not A and B share a queue.
 
+### Workload Ordering
+
+The default Helm profile enables `WorkloadOrderSort`. It breaks ties in pod priority by the optional `scheduling.qsched.io/workload-order` label (an
+unsigned decimal integer), lower values first. Pods without a valid value sort
+after those with one; invalid values also produce a warning event. Ties use the
+scheduler queue timestamp. Pod groups are treated as unordered.
+
+Workload order does not set aside capacity or change preemption, and does not
+guarantee strict FIFO behavior under contention. See the [design](./design/workload-ordering.md)
+for details.
+
+All scheduler profiles must use the same queue-sort plugin. This is a documented limitation of the Kubernetes Scheduling Framework. To restore the
+default Kubernetes `PrioritySort`, set `plugins.queueSort: null` for every
+profile in your Helm values. When adding profiles, configure each one's
+`queueSort` to match the others.
+
 ### Default Kube-Scheduler Behavior
 
 This scheduler maintains most default kube-scheduler behavior, disabling plugins whose behavior overlap in a conflicting way (e.g. `DefaultPreemption`). These conflicting plugins are disabled by default in the Helm chart; they can be enabled, but enabling them is not recommended, as it may lead to unexpected behavior.

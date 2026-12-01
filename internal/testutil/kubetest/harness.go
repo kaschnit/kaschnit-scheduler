@@ -10,6 +10,7 @@ import (
 	configv1 "github.com/kaschnit/qsched/apis/config/v1"
 	schedulingclient "github.com/kaschnit/qsched/client/clientset/scheduling"
 	"github.com/kaschnit/qsched/internal/plugins/quotaawarepreempt"
+	"github.com/kaschnit/qsched/internal/plugins/workloadordersort"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -29,6 +30,7 @@ import (
 	kubeschedcfgapi "k8s.io/kubernetes/pkg/scheduler/apis/config"
 	kubeschedq "k8s.io/kubernetes/pkg/scheduler/backend/queue"
 	"k8s.io/kubernetes/pkg/scheduler/framework/plugins/defaultpreemption"
+	"k8s.io/kubernetes/pkg/scheduler/framework/plugins/queuesort"
 	fwkruntime "k8s.io/kubernetes/pkg/scheduler/framework/runtime"
 )
 
@@ -202,6 +204,10 @@ func newKubeSchedulerConfig() (kubeschedcfgapi.KubeSchedulerConfiguration, error
 			{
 				SchedulerName: new(SchedulerName),
 				Plugins: &kubeschedcfgv1.Plugins{
+					QueueSort: kubeschedcfgv1.PluginSet{
+						Enabled:  []kubeschedcfgv1.Plugin{{Name: workloadordersort.PluginName}},
+						Disabled: []kubeschedcfgv1.Plugin{{Name: queuesort.Name}},
+					},
 					MultiPoint: kubeschedcfgv1.PluginSet{
 						Enabled: []kubeschedcfgv1.Plugin{
 							{Name: quotaawarepreempt.PluginName},
@@ -228,6 +234,9 @@ func newPluginRegistry() (fwkruntime.Registry, error) {
 	pluginRegistry := make(fwkruntime.Registry)
 
 	if err := quotaawarepreempt.Register(pluginRegistry); err != nil {
+		return pluginRegistry, err
+	}
+	if err := workloadordersort.Register(pluginRegistry); err != nil {
 		return pluginRegistry, err
 	}
 

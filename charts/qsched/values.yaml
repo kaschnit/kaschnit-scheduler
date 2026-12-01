@@ -9,6 +9,13 @@ scheduler:
     # recommended extension points and to disable default plugins at extension points that conflict.
     qsched:
       plugins:
+        # All profiles must use the same QueueSort plugin. Set queueSort to null
+        # in every profile to restore the default PrioritySort plugin.
+        queueSort:
+          enabled:
+          - name: WorkloadOrderSort
+          disabled:
+          - name: PrioritySort
         multiPoint:
           enabled:
           # Enables QuotaAwarePreemption at all implemented extension points.

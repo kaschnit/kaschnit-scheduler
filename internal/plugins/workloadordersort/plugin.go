@@ -7,7 +7,9 @@ import (
 	"github.com/kaschnit/qsched/internal/podutil"
 	"k8s.io/apimachinery/pkg/runtime"
 	fwk "k8s.io/kube-scheduler/framework"
+	"k8s.io/kubernetes/cmd/kube-scheduler/app"
 	"k8s.io/kubernetes/pkg/scheduler/framework"
+	schedruntime "k8s.io/kubernetes/pkg/scheduler/framework/runtime"
 )
 
 const PluginName = "WorkloadOrderSort"
@@ -15,6 +17,14 @@ const PluginName = "WorkloadOrderSort"
 type Plugin struct{}
 
 var _ fwk.QueueSortPlugin = (*Plugin)(nil)
+
+func Register(registry schedruntime.Registry) error {
+	return registry.Register(PluginName, New)
+}
+
+func WithPlugin() app.Option {
+	return app.WithPlugin(PluginName, New)
+}
 
 func New(ctx context.Context, _ runtime.Object, handle fwk.Handle) (fwk.Plugin, error) {
 	informer := handle.SharedInformerFactory().Core().V1().Pods().Informer()
