@@ -82,10 +82,10 @@ CRD or persistent scheduler state. Kubernetes uses one queue-sort plugin for
 the scheduler process, so all profiles in that process must use the same
 plugin and configuration.
 
-The scheduler framework can also queue pod groups as scheduling entities. The
-ordering behavior for such entities, including how a shared value is chosen
-from their members, must be specified before supporting them; it must not
-assume every queued entity is an individual pod.
+The scheduler framework can also queue pod groups as scheduling entities. For
+now, these entities are treated as having no workload order, regardless of
+their members' labels. They use the framework's group priority and queue
+timestamp. Ordering groups by a shared member value is deferred.
 
 Queue sorting determines which **eligible** pod is attempted next; it does not
 make an unschedulable pod eligible. Plugins that reject pods should use
@@ -126,8 +126,7 @@ Each step includes implementation and tests and can be reviewed independently.
    leading zeroes, malformed values, and overflow.
 2. **Implement `WorkloadOrderSort`.** Add the QueueSort plugin and comparator,
    without enabling it yet. Test priority, workload order, queue timestamps,
-   missing and invalid values, consistency, and label changes. Before this
-   step, decide how pod-group entities should be ordered.
+   missing and invalid values, consistency, label changes, and pod groups.
 3. **Report invalid labels.** Warn with the pod and invalid value without
    repeatedly logging during comparisons. Test repeated observations and
    corrected labels.
