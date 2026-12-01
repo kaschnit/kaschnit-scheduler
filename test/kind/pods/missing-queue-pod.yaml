@@ -1,0 +1,26 @@
+---
+# Pod referencing a Queue ("ephemeral-team") that does not exist yet.
+# It stays Pending (UnschedulableAndUnresolvable) until missing-queue-crd.yaml is applied,
+# at which point qsched's Queue CRD enqueue hint wakes and schedules it immediately.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pending-until-queue-exists
+  labels:
+    scheduling.qsched.io/queue: "ephemeral-team"
+    sample.qsched.io/scenario: "missing-queue"
+spec:
+  schedulerName: qsched
+  priorityClassName: "medium"
+  terminationGracePeriodSeconds: 0
+  containers:
+  - name: pause
+    image: registry.k8s.io/pause:3.10
+    imagePullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 200m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 64Mi

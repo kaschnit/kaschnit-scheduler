@@ -1,0 +1,26 @@
+---
+# Pod requesting 500m CPU in tenant-a when tenant-a is already at its 1 CPU max.
+# Because this pod is "low" priority (same as the running victims), it cannot preempt
+# and remains Pending (Unschedulable) due to quota.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: tenant-a-over-quota
+  labels:
+    scheduling.qsched.io/queue: "tenant-a"
+    sample.qsched.io/scenario: "over-quota"
+spec:
+  schedulerName: qsched
+  priorityClassName: "low"
+  terminationGracePeriodSeconds: 0
+  containers:
+  - name: pause
+    image: registry.k8s.io/pause:3.10
+    imagePullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 500m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 128Mi

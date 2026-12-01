@@ -44,6 +44,8 @@ scheduler:
   # Scheduler's HTTP server port.
   # This is used to serve health/readiness endpoints and metrics.
   port: 10259
+  # Klog verbosity level passed via --v.
+  logVerbosity: 2
   # Scheduler resource requirements. 
   resources:
     requests:

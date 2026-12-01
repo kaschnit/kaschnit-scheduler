@@ -1,0 +1,11 @@
+---
+# Creates the "ephemeral-team" Queue referenced by missing-queue-pod.yaml.
+apiVersion: scheduling.qsched.io/v1
+kind: Queue
+metadata:
+  name: ephemeral-team
+spec:
+  quota:
+    max:
+      cpu: 500m
+      memory: 256Mi

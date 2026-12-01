@@ -90,6 +90,13 @@ type QueueStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster
+// +kubebuilder:printcolumn:name="CPU Used",type="string",JSONPath=".status.quota.used.cpu"
+// +kubebuilder:printcolumn:name="CPU Guaranteed",type="string",JSONPath=".status.quota.effectiveGuaranteed.cpu"
+// +kubebuilder:printcolumn:name="CPU Max",type="string",JSONPath=".status.quota.effectiveMax.cpu"
+// +kubebuilder:printcolumn:name="Mem Used",type="string",JSONPath=".status.quota.used.memory"
+// +kubebuilder:printcolumn:name="Mem Guaranteed",type="string",JSONPath=".status.quota.effectiveGuaranteed.memory"
+// +kubebuilder:printcolumn:name="Mem Max",type="string",JSONPath=".status.quota.effectiveMax.memory"
+// +kubebuilder:printcolumn:name="Pods Used",type="string",JSONPath=".status.quota.used.pods",priority=1
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 type Queue struct {

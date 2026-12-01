@@ -55,12 +55,5 @@ app.kubernetes.io/component: scheduler
 Create the name of the service account to use
 */}}
 {{- define "qsched.serviceAccountName" -}}
-{{- $default := (include "qsched.fullname" .) }}
-{{- with .Values.serviceAccount }}
-{{- if .create }}
-{{- default $default .name }}
-{{- else }}
-{{- default "default" .name }}
-{{- end }}
-{{- end }}
+{{- default (include "qsched.fullname" .) .Values.serviceAccount.name }}
 {{- end }}

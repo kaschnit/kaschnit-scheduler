@@ -15,6 +15,28 @@ spec:
   scope: Cluster
   versions:
   - additionalPrinterColumns:
+    - jsonPath: .status.quota.used.cpu
+      name: CPU Used
+      type: string
+    - jsonPath: .status.quota.effectiveGuaranteed.cpu
+      name: CPU Guaranteed
+      type: string
+    - jsonPath: .status.quota.effectiveMax.cpu
+      name: CPU Max
+      type: string
+    - jsonPath: .status.quota.used.memory
+      name: Mem Used
+      type: string
+    - jsonPath: .status.quota.effectiveGuaranteed.memory
+      name: Mem Guaranteed
+      type: string
+    - jsonPath: .status.quota.effectiveMax.memory
+      name: Mem Max
+      type: string
+    - jsonPath: .status.quota.used.pods
+      name: Pods Used
+      priority: 1
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date

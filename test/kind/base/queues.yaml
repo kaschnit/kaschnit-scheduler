@@ -1,4 +1,6 @@
 ---
+# tenant-a: constrained max (1 CPU / 1Gi) with a 500m / 512Mi guarantee.
+# Can preempt within itself and across mutual queues when over guarantee.
 apiVersion: scheduling.qsched.io/v1
 kind: Queue
 metadata:
@@ -6,13 +8,52 @@ metadata:
 spec:
   quota:
     max:
-      cpu: 3
-      memory: 5Gi
+      cpu: 1
+      memory: 1Gi
+    guaranteed:
+      cpu: 500m
+      memory: 512Mi
   preemption:
-    victimQueues: {}
+    preempts:
+      fromPods: {}
+      toPods: {}
+    preemptedBy:
+      fromPods: {}
+      toPods: {}
 ---
+# tenant-b: larger max (2 CPU / 2Gi) with a 500m / 512Mi guarantee.
+# Mutual preemption enabled with other consenting queues.
 apiVersion: scheduling.qsched.io/v1
 kind: Queue
 metadata:
   name: tenant-b
-spec: {}
+spec:
+  quota:
+    max:
+      cpu: 2
+      memory: 2Gi
+    guaranteed:
+      cpu: 500m
+      memory: 512Mi
+  preemption:
+    preempts:
+      fromPods: {}
+      toPods: {}
+    preemptedBy:
+      fromPods: {}
+      toPods: {}
+---
+# protected: opts out of being preempted (preemptedBy omitted).
+apiVersion: scheduling.qsched.io/v1
+kind: Queue
+metadata:
+  name: protected
+spec:
+  quota:
+    max:
+      cpu: 1
+      memory: 1Gi
+  preemption:
+    preempts:
+      fromPods: {}
+      toPods: {}

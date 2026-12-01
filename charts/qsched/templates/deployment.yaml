@@ -52,6 +52,7 @@ spec:
         args:
         - --config={{ .Values.scheduler.configDir }}/scheduler-config.yaml
         - --secure-port={{ .Values.scheduler.port }}
+        - --v={{ .Values.scheduler.logVerbosity }}
         imagePullPolicy: {{ .Values.scheduler.image.pullPolicy }}
         ports:
         - name: https

@@ -27,7 +27,11 @@ K8S_VERSION := $(shell $(GO) list -m -f '{{ .Version }}' k8s.io/api)
 ENVTEST_K8S_VERSION := $(shell echo $(K8S_VERSION) | sed -E 's/v0\.([0-9]+)\.[0-9]+/1.\1.x/')
 
 # KIND
-KIND_CLUSTER_NAME := kind-scheduler-test
+KIND_CLUSTER_NAME ?= kind-scheduler-test
+KIND_CONTEXT := kind-$(KIND_CLUSTER_NAME)
+KIND_NAMESPACE ?= qsched
+KIND_KUBECTL := $(KUBECTL) --context "$(KIND_CONTEXT)"
+KIND_HELM := $(HELM) --kube-context "$(KIND_CONTEXT)"
 
 CMD := $(CURDIR)/cmd/scheduler
 
@@ -231,19 +235,54 @@ image: $(GEN_STAMP) | $(IMG_DIR) ## Build an image and optionally push it.
 			--tags=development \
 			$(CMD)
 
-.PHONY: kind-delete
-kind-delete: ## Delete the KIND testing cluster.
+##@ KIND
+
+.PHONY: kind-down
+kind-down: ## Delete the KIND testing cluster.
 	$(KIND) delete cluster --name "$(KIND_CLUSTER_NAME)"
 
+.PHONY: kind-up
+kind-up: ## Ensure the KIND testing cluster exists (no-op if already running).
+	@if $(KIND) get clusters 2>/dev/null | grep -qx "$(KIND_CLUSTER_NAME)"; then \
+		echo "KIND cluster '$(KIND_CLUSTER_NAME)' already exists"; \
+	else \
+		$(KIND) create cluster --name "$(KIND_CLUSTER_NAME)"; \
+	fi
+
 .PHONY: kind-create
-kind-create: kind-delete ## Create a KIND cluster for testing.
+kind-create: kind-down ## Recreate the KIND testing cluster from scratch.
 	$(KIND) create cluster --name "$(KIND_CLUSTER_NAME)"
 
 .PHONY: kind-deploy
-kind-deploy: $(GEN_STAMP) image kind-create ## Deploy the scheduler to a KIND cluster for testing.
+kind-deploy: $(GEN_STAMP) image kind-up ## Build, load, and deploy qsched + base manifests into KIND.
 	$(KIND) load image-archive $(IMG_TAR_FILE) --name "$(KIND_CLUSTER_NAME)"
-	$(HELM) install qsched $(CHART_DIR) \
+	$(KIND_HELM) upgrade --install qsched $(CHART_DIR) \
 		--values test/kind/values.yaml \
-		--namespace qsched \
-		--create-namespace
-	$(KUBECTL) apply -f test/kind/base
+		--namespace $(KIND_NAMESPACE) \
+		--create-namespace \
+		--wait \
+		--timeout 2m
+	$(KIND_KUBECTL) -n $(KIND_NAMESPACE) rollout restart deployment/qsched-scheduler
+	$(KIND_KUBECTL) -n $(KIND_NAMESPACE) rollout status deployment/qsched-scheduler --timeout=2m
+	$(KIND_KUBECTL) wait --for=condition=Established --timeout=60s crd/queues.scheduling.qsched.io
+	$(KIND_KUBECTL) apply -f test/kind/base
+
+.PHONY: kind-status
+kind-status: ## Show scheduler pods, queues, and workload pods in KIND.
+	@echo "=== Scheduler ($(KIND_NAMESPACE)) ==="
+	@$(KIND_KUBECTL) -n $(KIND_NAMESPACE) get pods -o wide
+	@echo ""
+	@echo "=== Queues ==="
+	@$(KIND_KUBECTL) get queues -o wide
+	@echo ""
+	@echo "=== Default Namespace Pods ==="
+	@$(KIND_KUBECTL) -n default get pods -o wide
+
+.PHONY: kind-logs
+kind-logs: ## Stream qsched scheduler logs from KIND.
+	$(KIND_KUBECTL) -n $(KIND_NAMESPACE) logs -f deployment/qsched-scheduler
+
+.PHONY: kind-clean
+kind-clean: ## Delete sample pods and ephemeral queues in KIND.
+	-$(KIND_KUBECTL) -n default delete pod -l scheduling.qsched.io/queue --ignore-not-found --wait=true
+	-$(KIND_KUBECTL) delete queue ephemeral-team --ignore-not-found

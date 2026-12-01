@@ -1,22 +1,26 @@
 ---
+# High-priority pod in tenant-a requesting 500m CPU.
+# When tenant-a is already at its 1 CPU max (via victim.yaml), qsched preempts one of the
+# low-priority victim pods to free quota, nominates the node, and binds this pod.
 apiVersion: v1
 kind: Pod
 metadata:
-  name: nginx-preemptor
+  name: tenant-a-preemptor
   labels:
     scheduling.qsched.io/queue: "tenant-a"
-    scheduling.qsched.io/preemptor: "true"
+    sample.qsched.io/scenario: "quota-preemption"
 spec:
   schedulerName: qsched
   priorityClassName: "high"
+  terminationGracePeriodSeconds: 0
   containers:
-  - name: nginx
-    image: nginx:1.14.2
+  - name: pause
+    image: registry.k8s.io/pause:3.10
     imagePullPolicy: IfNotPresent
     resources:
       requests:
-        cpu: 2
-        memory: 1Gi
+        cpu: 500m
+        memory: 128Mi
       limits:
-        cpu: 5
-        memory: 1Gi
+        cpu: 500m
+        memory: 128Mi

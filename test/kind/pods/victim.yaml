@@ -1,22 +1,48 @@
 ---
+# Two low-priority pods that completely fill tenant-a's 1 CPU max quota (2 x 500m = 1 CPU).
+# Apply this first, then apply test/kind/pods/preemptor.yaml to trigger intra-queue quota preemption.
 apiVersion: v1
 kind: Pod
 metadata:
-  name: nginx-victim
+  name: tenant-a-victim-1
   labels:
     scheduling.qsched.io/queue: "tenant-a"
-    scheduling.qsched.io/victim: "true"
+    sample.qsched.io/scenario: "quota-preemption"
 spec:
   schedulerName: qsched
-  priorityClassName: "medium"
+  priorityClassName: "low"
+  terminationGracePeriodSeconds: 0
   containers:
-  - name: nginx
-    image: nginx:1.14.2
+  - name: pause
+    image: registry.k8s.io/pause:3.10
     imagePullPolicy: IfNotPresent
     resources:
       requests:
-        cpu: 3
-        memory: 1Gi
+        cpu: 500m
+        memory: 128Mi
       limits:
-        cpu: 5
-        memory: 1Gi
+        cpu: 500m
+        memory: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: tenant-a-victim-2
+  labels:
+    scheduling.qsched.io/queue: "tenant-a"
+    sample.qsched.io/scenario: "quota-preemption"
+spec:
+  schedulerName: qsched
+  priorityClassName: "low"
+  terminationGracePeriodSeconds: 0
+  containers:
+  - name: pause
+    image: registry.k8s.io/pause:3.10
+    imagePullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 500m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 128Mi
