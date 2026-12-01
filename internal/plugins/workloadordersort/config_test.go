@@ -23,6 +23,117 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+func renderChartSchedulerConfig(t *testing.T, values string) (configv1.KubeSchedulerConfiguration, map[string]any) {
+	t.Helper()
+
+	args := []string{
+		"tool", "helm.sh/helm/v4/cmd/helm", "template", "qsched",
+		"../../../charts/qsched", "--namespace", "qsched",
+		"--show-only", "templates/scheduler-config.yaml",
+	}
+	if values != "" {
+		valuesPath := filepath.Join(t.TempDir(), "values.yaml")
+		require.NoError(t, os.WriteFile(valuesPath, []byte(values), 0o600))
+		args = append(args, "--values", valuesPath)
+	}
+	output, err := exec.CommandContext(t.Context(), "go", args...).CombinedOutput()
+	require.NoError(t, err, "%s", output)
+
+	var configMap struct {
+		Data map[string]string `json:"data"`
+	}
+	require.NoError(t, yaml.Unmarshal(output, &configMap))
+	var chartConfig configv1.KubeSchedulerConfiguration
+	require.NoError(t, yaml.Unmarshal([]byte(configMap.Data["scheduler-config.yaml"]), &chartConfig))
+	var fields map[string]any
+	require.NoError(t, yaml.Unmarshal([]byte(configMap.Data["scheduler-config.yaml"]), &fields))
+	return chartConfig, fields
+}
+
+func TestChartBackoffConfiguration(t *testing.T) {
+	tests := []struct {
+		name             string
+		values           string
+		wantInitial      *int64
+		wantMax          *int64
+		effectiveInitial int64
+		effectiveMax     int64
+	}{
+		{
+			name:             "defaults are omitted",
+			effectiveInitial: 1,
+			effectiveMax:     10,
+		},
+		{
+			name: "both values configured",
+			values: `
+scheduler:
+  podInitialBackoffSeconds: 2
+  podMaxBackoffSeconds: 5
+`,
+			wantInitial:      new(int64(2)),
+			wantMax:          new(int64(5)),
+			effectiveInitial: 2,
+			effectiveMax:     5,
+		},
+		{
+			name: "only maximum configured",
+			values: `
+scheduler:
+  podInitialBackoffSeconds: null
+  podMaxBackoffSeconds: 1
+`,
+			wantMax:          new(int64(1)),
+			effectiveInitial: 1,
+			effectiveMax:     1,
+		},
+		{
+			name: "only initial configured",
+			values: `
+scheduler:
+  podInitialBackoffSeconds: 2
+  podMaxBackoffSeconds: null
+`,
+			wantInitial:      new(int64(2)),
+			effectiveInitial: 2,
+			effectiveMax:     10,
+		},
+		{
+			name: "explicit zero is not omitted",
+			values: `
+scheduler:
+  podInitialBackoffSeconds: 0
+  podMaxBackoffSeconds: 0
+`,
+			wantInitial: new(int64(0)),
+			wantMax:     new(int64(0)),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config, fields := renderChartSchedulerConfig(t, tt.values)
+			assert.Equal(t, tt.wantInitial, config.PodInitialBackoffSeconds)
+			assert.Equal(t, tt.wantMax, config.PodMaxBackoffSeconds)
+			if tt.wantInitial == nil {
+				assert.NotContains(t, fields, "podInitialBackoffSeconds")
+			} else {
+				assert.Contains(t, fields, "podInitialBackoffSeconds")
+			}
+			if tt.wantMax == nil {
+				assert.NotContains(t, fields, "podMaxBackoffSeconds")
+			} else {
+				assert.Contains(t, fields, "podMaxBackoffSeconds")
+			}
+
+			effective, err := kubetest.ToConfigAPIWithDefaults(config)
+			require.NoError(t, err)
+			assert.Equal(t, tt.effectiveInitial, effective.PodInitialBackoffSeconds)
+			assert.Equal(t, tt.effectiveMax, effective.PodMaxBackoffSeconds)
+		})
+	}
+}
+
 func TestChartQueueSortProfiles(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -92,25 +203,7 @@ scheduler:
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			args := []string{
-				"tool", "helm.sh/helm/v4/cmd/helm", "template", "qsched",
-				"../../../charts/qsched", "--namespace", "qsched",
-				"--show-only", "templates/scheduler-config.yaml",
-			}
-			if tt.values != "" {
-				valuesPath := filepath.Join(t.TempDir(), "values.yaml")
-				require.NoError(t, os.WriteFile(valuesPath, []byte(tt.values), 0o600))
-				args = append(args, "--values", valuesPath)
-			}
-			output, err := exec.CommandContext(t.Context(), "go", args...).CombinedOutput()
-			require.NoError(t, err, "%s", output)
-
-			var configMap struct {
-				Data map[string]string `json:"data"`
-			}
-			require.NoError(t, yaml.Unmarshal(output, &configMap))
-			var chartConfig configv1.KubeSchedulerConfiguration
-			require.NoError(t, yaml.Unmarshal([]byte(configMap.Data["scheduler-config.yaml"]), &chartConfig))
+			chartConfig, _ := renderChartSchedulerConfig(t, tt.values)
 
 			// Exercise the rendered queue-sort configuration with the default binder,
 			// without starting unrelated scheduling plugins.

@@ -1,5 +1,11 @@
 ---
 scheduler:
+  # Initial retry backoff in seconds for unschedulable pods. Must be positive.
+  # Null uses the kube-scheduler default.
+  podInitialBackoffSeconds: null
+  # Maximum retry backoff in seconds. Must be at least the initial backoff.
+  # Null uses the kube-scheduler default.
+  podMaxBackoffSeconds: null
   # Scheduler profiles.
   # Each key under `profiles` corresponds to the profile name.
   # This means, for example, to use the qsched profile to schedule a pod, set
