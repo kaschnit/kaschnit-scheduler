@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -41,6 +42,17 @@ func (h *Harness) CreatePod(tb testing.TB, opts ...PodOption) *corev1.Pod {
 // GetPod fetches a pod by name from the harness namespace.
 func (h *Harness) GetPod(ctx context.Context, name string) (*corev1.Pod, error) {
 	return h.k8sClient.CoreV1().Pods(h.Namespace).Get(ctx, name, metav1.GetOptions{})
+}
+
+// WaitBoundPod waits until the pod is bound to a node.
+func (h *Harness) WaitBoundPod(tb testing.TB, pod *corev1.Pod) {
+	tb.Helper()
+
+	require.EventuallyWithT(tb, func(c *assert.CollectT) {
+		got, err := h.GetPod(tb.Context(), pod.Name)
+		require.NoError(c, err)
+		assert.NotEmpty(c, got.Spec.NodeName)
+	}, 10*time.Second, 25*time.Millisecond)
 }
 
 // ListPods lists all pods in the harness namespace.

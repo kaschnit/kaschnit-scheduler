@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -50,6 +51,7 @@ type Harness struct {
 	schedulingClient   *schedulingclient.Clientset
 	informerFactory    informers.SharedInformerFactory
 	dynInformerFactory dynamicinformer.DynamicSharedInformerFactory
+	closeQueueOnce     sync.Once
 }
 
 // NewHarness creates an isolated [Harness] against cluster and registers cleanup with tb.Cleanup.
@@ -112,7 +114,7 @@ func NewHarness(tb testing.TB, cluster *Cluster) *Harness {
 		defer cleanupCancel()
 
 		err := h.cleanUp(cleanupCtx)
-		kubeScheduler.SchedulingQueue.Close()
+		h.CloseSchedulingQueue()
 		cancel()
 		if h.informerFactory != nil {
 			h.informerFactory.Shutdown()
@@ -130,6 +132,11 @@ func NewHarness(tb testing.TB, cluster *Cluster) *Harness {
 func (h *Harness) ScheduleOne(tb testing.TB) {
 	tb.Helper()
 	h.Scheduler.ScheduleOne(tb.Context())
+}
+
+// CloseSchedulingQueue closes the scheduling queue, allowing waiting pop operations to exit.
+func (h *Harness) CloseSchedulingQueue() {
+	h.closeQueueOnce.Do(h.Scheduler.SchedulingQueue.Close)
 }
 
 // K8sClient returns the underlying Kubernetes clientset for advanced subresource operations.
