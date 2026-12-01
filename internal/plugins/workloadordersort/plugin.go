@@ -2,6 +2,7 @@ package workloadordersort
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/kaschnit/qsched/internal/podutil"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -15,7 +16,13 @@ type Plugin struct{}
 
 var _ fwk.QueueSortPlugin = (*Plugin)(nil)
 
-func New(_ context.Context, _ runtime.Object, _ fwk.Handle) (fwk.Plugin, error) {
+func New(ctx context.Context, _ runtime.Object, handle fwk.Handle) (fwk.Plugin, error) {
+	informer := handle.SharedInformerFactory().Core().V1().Pods().Informer()
+	handler := newWarningHandler(ctx, handle.ProfileName(), handle.EventRecorder())
+	if _, err := informer.AddEventHandler(handler); err != nil {
+		return nil, fmt.Errorf("register workload-order warning handler: %w", err)
+	}
+
 	return &Plugin{}, nil
 }
 

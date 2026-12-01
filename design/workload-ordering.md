@@ -40,10 +40,10 @@ not interpret the number as a timestamp.
 
 A missing label means the pod has no workload order. An empty value, a
 non-decimal value, or a value outside the supported range is invalid. The
-scheduler treats an invalid value as unspecified and reports a warning
-identifying the pod and value. Reporting should avoid repeatedly logging the
-same invalid value during queue comparisons. Invalid values do not prevent
-scheduling.
+scheduler treats an invalid value as unspecified and emits a warning event on
+the pod identifying the value. It reports pending pods for the configured
+scheduler profile when first observed or when the value changes, rather than
+on each queue comparison. Invalid values do not prevent scheduling.
 
 A workload creator should put the same value on all its pods, including
 replacements. The value is not a unique group ID: unrelated workloads with the
