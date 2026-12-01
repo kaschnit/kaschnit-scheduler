@@ -116,3 +116,27 @@ capacity goes to the favored workload, including when pods are retried after
 backoff, rather than assuming that queue sorting alone guarantees the outcome.
 Comparator tests should also cover missing and invalid values, numeric ordering,
 equal values, label updates, and priority taking precedence over workload order.
+
+## Implementation Plan
+
+Each step includes implementation and tests and can be reviewed independently.
+
+1. **Parse workload-order labels.** Add the label constant and a parser that
+   distinguishes valid, missing, and invalid values. Test numeric boundaries,
+   leading zeroes, malformed values, and overflow.
+2. **Implement `WorkloadOrderSort`.** Add the QueueSort plugin and comparator,
+   without enabling it yet. Test priority, workload order, queue timestamps,
+   missing and invalid values, consistency, and label changes. Before this
+   step, decide how pod-group entities should be ordered.
+3. **Report invalid labels.** Warn with the pod and invalid value without
+   repeatedly logging during comparisons. Test repeated observations and
+   corrected labels.
+4. **Register and enable the plugin.** Register it in the scheduler, replace
+   `PrioritySort` in the chart, and update the test harness and configuration
+   documentation. Test scheduler configuration and startup, including multiple
+   profiles and an explicit opt-out.
+5. **Validate scheduling under contention.** Add integration tests for ordering
+   across queues, priorities, and label updates. Add a sustained scarce-resource
+   contention scenario that measures how often the favored workload gets
+   capacity, including retries. Review the measurement and acceptance threshold
+   before making it a pass/fail guarantee.
