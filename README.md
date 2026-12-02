@@ -45,9 +45,9 @@ guarantee strict FIFO behavior under contention. See the [design](./design/workl
 for details.
 
 All scheduler profiles must use the same queue-sort plugin. This is a documented limitation of the Kubernetes Scheduling Framework. To restore the
-default Kubernetes `PrioritySort`, set `plugins.queueSort: null` for every
+default Kubernetes `PrioritySort`, remove `WorkloadOrderSort` from `plugins.multiPoint.enabled` and `PrioritySort` from `plugins.multiPoint.disabled` for every
 profile in your Helm values. When adding profiles, configure each one's
-`queueSort` to match the others.
+queue-sort plugin to match the others.
 
 ### Default Kube-Scheduler Behavior
 

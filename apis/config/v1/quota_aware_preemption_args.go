@@ -31,3 +31,22 @@ type QuotaAwarePreemptionArgs struct {
 	// StatusController configures the queue status controller.
 	StatusController StatusControllerConfig `json:"statusController,omitempty"`
 }
+
+const (
+	// DefaultStatusControllerLeaseName is the default Lease name for the queue status controller.
+	DefaultStatusControllerLeaseName = "qsched-status"
+	// DefaultStatusControllerLeaseNamespace is the default Lease namespace for the queue status controller.
+	DefaultStatusControllerLeaseNamespace = "kube-system"
+)
+
+// SetDefaults_QuotaAwarePreemptionArgs sets default values on [QuotaAwarePreemptionArgs].
+func SetDefaults_QuotaAwarePreemptionArgs(obj *QuotaAwarePreemptionArgs) {
+	le := &obj.StatusController.LeaderElection
+	componentbaseconfigv1alpha1.RecommendedDefaultLeaderElectionConfiguration(le)
+	if le.ResourceName == "" {
+		le.ResourceName = DefaultStatusControllerLeaseName
+	}
+	if le.ResourceNamespace == "" {
+		le.ResourceNamespace = DefaultStatusControllerLeaseNamespace
+	}
+}

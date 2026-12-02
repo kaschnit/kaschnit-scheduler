@@ -19,6 +19,7 @@ import (
 	"k8s.io/kubernetes/pkg/scheduler/framework/plugins/defaultbinder"
 	"k8s.io/kubernetes/pkg/scheduler/framework/plugins/queuesort"
 	fwkruntime "k8s.io/kubernetes/pkg/scheduler/framework/runtime"
+	"k8s.io/kubernetes/pkg/scheduler/metrics"
 	"k8s.io/kubernetes/pkg/scheduler/profile"
 	"sigs.k8s.io/yaml"
 )
@@ -154,7 +155,11 @@ scheduler:
   profiles:
     qsched:
       plugins:
-        queueSort: null
+        multiPoint:
+          enabled:
+          - name: QuotaAwarePreemption
+          disabled:
+          - name: DefaultPreemption
 `,
 			wantSort:     queuesort.Name,
 			wantProfiles: 1,
@@ -166,7 +171,7 @@ scheduler:
   profiles:
     another:
       plugins:
-        queueSort:
+        multiPoint:
           enabled:
           - name: WorkloadOrderSort
           disabled:
@@ -182,7 +187,11 @@ scheduler:
   profiles:
     qsched:
       plugins:
-        queueSort: null
+        multiPoint:
+          enabled:
+          - name: QuotaAwarePreemption
+          disabled:
+          - name: DefaultPreemption
     another:
       plugins: {}
 `,
@@ -213,7 +222,7 @@ scheduler:
 				plugins := apiConfig.Profiles[i].Plugins
 				multiPoint := plugins.MultiPoint.Enabled[:0]
 				for _, plugin := range plugins.MultiPoint.Enabled {
-					if plugin.Name == queuesort.Name || plugin.Name == defaultbinder.Name {
+					if plugin.Name == workloadordersort.PluginName || plugin.Name == queuesort.Name || plugin.Name == defaultbinder.Name {
 						multiPoint = append(multiPoint, plugin)
 					}
 				}
@@ -221,6 +230,7 @@ scheduler:
 				apiConfig.Profiles[i].PluginConfig = nil
 			}
 
+			metrics.Register()
 			registry := fwkruntime.Registry{
 				queuesort.Name:     queuesort.New,
 				defaultbinder.Name: defaultbinder.New,
@@ -243,4 +253,37 @@ scheduler:
 			}
 		})
 	}
+}
+
+func TestChartWorkloadOrderSortPluginConfig(t *testing.T) {
+	chartConfig, _ := renderChartSchedulerConfig(t, `
+scheduler:
+  profiles:
+    qsched:
+      pluginConfig:
+        workloadOrderSort:
+          args:
+            preFilterActivate:
+              enabled: false
+              maxPodsToActivate: 4
+`)
+	apiConfig, err := kubetest.ToConfigAPIWithDefaults(chartConfig)
+	require.NoError(t, err)
+	require.Len(t, apiConfig.Profiles, 1)
+
+	profileCfg := apiConfig.Profiles[0]
+	var multiPointNames []string
+	for _, p := range profileCfg.Plugins.MultiPoint.Enabled {
+		multiPointNames = append(multiPointNames, p.Name)
+	}
+	assert.Contains(t, multiPointNames, workloadordersort.PluginName)
+
+	var foundArgs bool
+	for _, pc := range profileCfg.PluginConfig {
+		if pc.Name == workloadordersort.PluginName {
+			foundArgs = true
+			require.NotNil(t, pc.Args)
+		}
+	}
+	assert.True(t, foundArgs, "expected WorkloadOrderSort PluginConfig entry")
 }

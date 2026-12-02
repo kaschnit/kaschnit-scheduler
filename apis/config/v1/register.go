@@ -18,9 +18,13 @@ var (
 func addKnownTypes(scheme *runtime.Scheme) error {
 	scheme.AddKnownTypes(SchemeGroupVersion,
 		&QuotaAwarePreemptionArgs{},
+		&WorkloadOrderSortArgs{},
 	)
 	scheme.AddTypeDefaultingFunc(&QuotaAwarePreemptionArgs{}, func(obj any) {
 		SetDefaults_QuotaAwarePreemptionArgs(obj.(*QuotaAwarePreemptionArgs))
+	})
+	scheme.AddTypeDefaultingFunc(&WorkloadOrderSortArgs{}, func(obj any) {
+		SetDefaults_WorkloadOrderSortArgs(obj.(*WorkloadOrderSortArgs))
 	})
 
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)

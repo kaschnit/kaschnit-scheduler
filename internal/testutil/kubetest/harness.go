@@ -54,9 +54,28 @@ type Harness struct {
 	closeQueueOnce     sync.Once
 }
 
+// HarnessOption customizes the scheduler configuration for a [Harness].
+type HarnessOption func(*harnessConfig)
+
+type harnessConfig struct {
+	workloadOrderSortArgs *configv1.WorkloadOrderSortArgs
+}
+
+// WithWorkloadOrderSortArgs overrides the WorkloadOrderSort plugin args on the harness scheduler profile.
+func WithWorkloadOrderSortArgs(args configv1.WorkloadOrderSortArgs) HarnessOption {
+	return func(cfg *harnessConfig) {
+		cfg.workloadOrderSortArgs = new(args)
+	}
+}
+
 // NewHarness creates an isolated [Harness] against cluster and registers cleanup with tb.Cleanup.
-func NewHarness(tb testing.TB, cluster *Cluster) *Harness {
+func NewHarness(tb testing.TB, cluster *Cluster, opts ...HarnessOption) *Harness {
 	tb.Helper()
+
+	var cfg harnessConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 
 	ctx, cancel := context.WithCancel(tb.Context())
 	restCfg := cluster.RESTConfig()
@@ -73,7 +92,7 @@ func NewHarness(tb testing.TB, cluster *Cluster) *Harness {
 	infFactory := scheduler.NewInformerFactory(k8sClient, 0, nil)
 	dynInfFactory := dynamicinformer.NewDynamicSharedInformerFactory(dynClient, 0)
 
-	kubeScheduler, err := newKubeScheduler(ctx, restCfg, k8sClient, infFactory, dynInfFactory)
+	kubeScheduler, err := newKubeScheduler(ctx, restCfg, k8sClient, infFactory, dynInfFactory, cfg)
 	require.NoError(tb, err, "failed to create kube-scheduler")
 
 	// Start informers after scheduler.New so all plugin-registered informers (including
@@ -163,8 +182,9 @@ func newKubeScheduler(
 	k8sClient *kubernetes.Clientset,
 	infFactory informers.SharedInformerFactory,
 	dynInfFactory dynamicinformer.DynamicSharedInformerFactory,
+	cfg harnessConfig,
 ) (*scheduler.Scheduler, error) {
-	kubeSchedulerConfig, err := newKubeSchedulerConfig()
+	kubeSchedulerConfig, err := newKubeSchedulerConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -192,8 +212,8 @@ func newKubeScheduler(
 	)
 }
 
-func newKubeSchedulerConfig() (kubeschedcfgapi.KubeSchedulerConfiguration, error) {
-	pluginArgsBytes, err := json.Marshal(&configv1.QuotaAwarePreemptionArgs{
+func newKubeSchedulerConfig(cfg harnessConfig) (kubeschedcfgapi.KubeSchedulerConfiguration, error) {
+	qapConfig, err := marshalPluginConfig(quotaawarepreempt.PluginName, &configv1.QuotaAwarePreemptionArgs{
 		StatusController: configv1.StatusControllerConfig{
 			LeaderElection: componentbaseconfigv1alpha1.LeaderElectionConfiguration{
 				LeaderElect: new(false),
@@ -204,37 +224,48 @@ func newKubeSchedulerConfig() (kubeschedcfgapi.KubeSchedulerConfiguration, error
 		return kubeschedcfgapi.KubeSchedulerConfiguration{}, err
 	}
 
+	pluginConfigs := []kubeschedcfgv1.PluginConfig{qapConfig}
+	if cfg.workloadOrderSortArgs != nil {
+		wosConfig, err := marshalPluginConfig(workloadordersort.PluginName, cfg.workloadOrderSortArgs)
+		if err != nil {
+			return kubeschedcfgapi.KubeSchedulerConfiguration{}, err
+		}
+		pluginConfigs = append(pluginConfigs, wosConfig)
+	}
+
 	return ToConfigAPIWithDefaults(kubeschedcfgv1.KubeSchedulerConfiguration{
 		APIVersion: kubeschedcfgv1.SchemeGroupVersion.String(),
-		Kind:       "KubeSchedulerConfiguration",
+		Kind:       KubeSchedulerConfigurationKind,
 		Profiles: []kubeschedcfgv1.KubeSchedulerProfile{
 			{
 				SchedulerName: new(SchedulerName),
 				Plugins: &kubeschedcfgv1.Plugins{
-					QueueSort: kubeschedcfgv1.PluginSet{
-						Enabled:  []kubeschedcfgv1.Plugin{{Name: workloadordersort.PluginName}},
-						Disabled: []kubeschedcfgv1.Plugin{{Name: queuesort.Name}},
-					},
 					MultiPoint: kubeschedcfgv1.PluginSet{
 						Enabled: []kubeschedcfgv1.Plugin{
+							{Name: workloadordersort.PluginName},
 							{Name: quotaawarepreempt.PluginName},
 						},
 						Disabled: []kubeschedcfgv1.Plugin{
+							{Name: queuesort.Name},
 							{Name: defaultpreemption.Name},
 						},
 					},
 				},
-				PluginConfig: []kubeschedcfgv1.PluginConfig{
-					{
-						Name: quotaawarepreempt.PluginName,
-						Args: runtime.RawExtension{
-							Raw: pluginArgsBytes,
-						},
-					},
-				},
+				PluginConfig: pluginConfigs,
 			},
 		},
 	})
+}
+
+func marshalPluginConfig(name string, args any) (kubeschedcfgv1.PluginConfig, error) {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return kubeschedcfgv1.PluginConfig{}, err
+	}
+	return kubeschedcfgv1.PluginConfig{
+		Name: name,
+		Args: runtime.RawExtension{Raw: raw},
+	}, nil
 }
 
 func newPluginRegistry() (fwkruntime.Registry, error) {

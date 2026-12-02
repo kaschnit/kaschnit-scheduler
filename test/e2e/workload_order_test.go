@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	configv1 "github.com/kaschnit/qsched/apis/config/v1"
 	"github.com/kaschnit/qsched/apis/scheduling"
 	schedulingv1 "github.com/kaschnit/qsched/apis/scheduling/v1"
 	"github.com/kaschnit/qsched/internal/testutil/kassert"
@@ -25,10 +26,15 @@ const testWorkloadLabel = "test.qsched.io/workload"
 
 func createWorkloadPod(t *testing.T, h *kubetest.Harness, queue, priority, order, workload string) *corev1.Pod {
 	t.Helper()
+	return createWorkloadPodWithGPUs(t, h, queue, priority, order, workload, "1")
+}
+
+func createWorkloadPodWithGPUs(t *testing.T, h *kubetest.Harness, queue, priority, order, workload, gpuQty string) *corev1.Pod {
+	t.Helper()
 
 	opts := []kubetest.PodOption{
 		kubetest.WithPriorityClass(priority),
-		kubetest.WithDummyContainer(corev1.ResourceList{testGPU: resource.MustParse("1")}),
+		kubetest.WithDummyContainer(corev1.ResourceList{testGPU: resource.MustParse(gpuQty)}),
 		func(pod *corev1.Pod) {
 			if pod.Labels == nil {
 				pod.Labels = make(map[string]string)
@@ -49,12 +55,26 @@ func createWorkloadPod(t *testing.T, h *kubetest.Harness, queue, priority, order
 
 func addGPUs(t *testing.T, h *kubetest.Harness, count int64) {
 	t.Helper()
+	addMultiNodeGPUs(t, h, 1, count)
+}
 
-	node := h.CreateNodes(t, 1)[0]
-	h.AddNodeResources(t, node.Name, corev1.ResourceList{testGPU: *resource.NewQuantity(count, resource.DecimalSI)})
+func addMultiNodeGPUs(t *testing.T, h *kubetest.Harness, nodeCount int, gpusPerNode int64) {
+	t.Helper()
+
+	nodes := h.CreateNodes(t, nodeCount)
+	for _, node := range nodes {
+		h.AddNodeResources(t, node.Name, corev1.ResourceList{
+			testGPU: *resource.NewQuantity(gpusPerNode, resource.DecimalSI),
+		})
+	}
 	require.Eventually(t, func() bool {
-		info, err := h.Scheduler.Cache.GetNode(node.Name)
-		return err == nil && info.GetAllocatable().GetScalarResources()[testGPU] == count
+		for _, node := range nodes {
+			info, err := h.Scheduler.Cache.GetNode(node.Name)
+			if err != nil || info.GetAllocatable().GetScalarResources()[testGPU] != gpusPerNode {
+				return false
+			}
+		}
+		return true
 	}, 15*time.Second, 25*time.Millisecond, "scheduler did not observe GPU capacity")
 }
 
@@ -283,4 +303,314 @@ func TestWorkloadOrderUnderContention(t *testing.T) {
 	} else {
 		t.Log("no equal-priority assignments observed")
 	}
+}
+
+func withPreFilterActivate(enabled bool) kubetest.HarnessOption {
+	return kubetest.WithWorkloadOrderSortArgs(configv1.WorkloadOrderSortArgs{
+		PreFilterActivate: configv1.PreFilterActivateConfig{
+			Enabled: new(enabled),
+		},
+	})
+}
+
+func startSchedulerLoop(t *testing.T, h *kubetest.Harness) {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for ctx.Err() == nil {
+			h.Scheduler.ScheduleOne(ctx)
+		}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		h.CloseSchedulingQueue()
+		<-done
+	})
+}
+
+func filterBoundPods(pods []corev1.Pod) []*corev1.Pod {
+	var bound []*corev1.Pod
+	for i := range pods {
+		pod := &pods[i]
+		if pod.Spec.NodeName != "" && pod.DeletionTimestamp == nil {
+			bound = append(bound, pod)
+		}
+	}
+	slices.SortFunc(bound, func(a, b *corev1.Pod) int { return strings.Compare(a.Name, b.Name) })
+	return bound
+}
+
+func waitBoundCount(t *testing.T, h *kubetest.Harness, want int) []*corev1.Pod {
+	t.Helper()
+
+	var bound []*corev1.Pod
+	kassert.Eventually(t, func(c *assert.CollectT) {
+		pods, err := h.ListPods(t.Context())
+		require.NoError(c, err)
+		bound = filterBoundPods(pods.Items)
+		assert.Len(c, bound, want)
+	}, kassert.WithTimeout(30*time.Second), kassert.WithPollInterval(25*time.Millisecond))
+	return bound
+}
+
+// TestWorkloadOrderPreFilterActivation verifies that WorkloadOrderSort's PreFilter
+// activation prevents higher workload-order pods from skipping ahead of lower
+// workload-order pods sitting in kube-scheduler's backoffQ under contention,
+// without starving feasible pods when higher-precedence pods cannot fit.
+func TestWorkloadOrderPreFilterActivation(t *testing.T) {
+	t.Parallel()
+
+	cluster := kubetest.StartKWOKCluster(t)
+
+	// Submits a large backlog of earlier (order=10) pods that saturate the cluster and
+	// build up exponential retry backoff, then submits later (order=20) pods alongside
+	// steady completions and ongoing later-pod arrivals.
+	runBackoffContention := func(t *testing.T, opts ...kubetest.HarnessOption) (earlierAssigned, laterAssigned int) {
+		t.Helper()
+
+		h := kubetest.NewHarness(t, cluster, opts...)
+		const gpus = 4
+		const backlogSize = 40
+		addGPUs(t, h, gpus)
+		h.CreatePriorityClasses(t, kubetest.NewPC("normal", 50, false))
+
+		var initialEarlier []*corev1.Pod
+		for range backlogSize {
+			initialEarlier = append(initialEarlier, createWorkloadPod(t, h, "", "normal", "10", "earlier"))
+		}
+		waitActivePods(t, h, initialEarlier...)
+		startSchedulerLoop(t, h)
+
+		// Wait for all GPUs to be filled and remaining earlier pods to fail scheduling once.
+		kassert.Eventually(t, func(c *assert.CollectT) {
+			pods, err := h.ListPods(t.Context())
+			require.NoError(c, err)
+			bound := filterBoundPods(pods.Items)
+			unsched := 0
+			for i := range pods.Items {
+				if slices.ContainsFunc(pods.Items[i].Status.Conditions, func(cond corev1.PodCondition) bool {
+					return cond.Type == corev1.PodScheduled && cond.Status == corev1.ConditionFalse &&
+						cond.Reason == corev1.PodReasonUnschedulable
+				}) {
+					unsched++
+				}
+			}
+			assert.Len(c, bound, gpus)
+			assert.Equal(c, backlogSize-gpus, unsched)
+		}, kassert.WithTimeout(30*time.Second), kassert.WithPollInterval(25*time.Millisecond))
+
+		// Complete a few earlier pods so the remaining earlier backlog accumulates retry backoff.
+		for i := range 4 {
+			bound := waitBoundCount(t, h, gpus)
+			h.DeletePod(t, bound[i%len(bound)].Name)
+			time.Sleep(150 * time.Millisecond)
+		}
+
+		seenBound := make(map[types.UID]bool)
+		for _, pod := range waitBoundCount(t, h, gpus) {
+			seenBound[pod.UID] = true
+		}
+
+		// Submit a later workload while earlier pods are still backed off, then complete pods
+		// every 100ms while continuing to submit fresh later pods directly into activeQ.
+		for range backlogSize {
+			createWorkloadPod(t, h, "", "normal", "20", "later")
+		}
+
+		tally := func(bound []*corev1.Pod) {
+			for _, pod := range bound {
+				if seenBound[pod.UID] {
+					continue
+				}
+				seenBound[pod.UID] = true
+				switch pod.Labels[testWorkloadLabel] {
+				case "earlier":
+					earlierAssigned++
+				case "later":
+					laterAssigned++
+				}
+			}
+		}
+
+		const completions = 24
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+
+		for i := range completions {
+			<-ticker.C
+			pods, err := h.ListPods(t.Context())
+			require.NoError(t, err)
+			bound := filterBoundPods(pods.Items)
+			tally(bound)
+			if len(bound) > 0 {
+				h.DeletePod(t, bound[i%len(bound)].Name)
+			}
+			createWorkloadPod(t, h, "", "normal", "20", "later")
+		}
+
+		tally(waitBoundCount(t, h, gpus))
+		t.Logf("assignments under contention: earlier=%d later=%d", earlierAssigned, laterAssigned)
+		return earlierAssigned, laterAssigned
+	}
+
+	t.Run("prevents backoffQ leakage when enabled", func(t *testing.T) {
+		earlier, later := runBackoffContention(t)
+		assert.Positive(t, earlier, "expected earlier workload pods to be scheduled")
+		assert.Zero(t, later, "expected no later workload pods to skip ahead of earlier pods")
+	})
+
+	t.Run("reproduces backoffQ leakage when disabled via args", func(t *testing.T) {
+		_, later := runBackoffContention(t, withPreFilterActivate(false))
+		assert.Positive(t, later, "expected backoffQ leakage when preFilterActivate is disabled")
+	})
+
+	t.Run("preserves order across multiple nodes with bursty completions and concurrent arrivals", func(t *testing.T) {
+		h := kubetest.NewHarness(t, cluster)
+		const nodeCount = 4
+		const gpusPerNode = 2
+		const totalGPUs = nodeCount * gpusPerNode
+		const earlierBacklog = 80
+		const initialLater = 40
+		addMultiNodeGPUs(t, h, nodeCount, gpusPerNode)
+		h.CreatePriorityClasses(t, kubetest.NewPC("normal", 50, false))
+
+		var initialEarlier []*corev1.Pod
+		for range earlierBacklog {
+			initialEarlier = append(initialEarlier, createWorkloadPod(t, h, "", "normal", "10", "earlier"))
+		}
+		waitActivePods(t, h, initialEarlier...)
+		startSchedulerLoop(t, h)
+
+		waitBoundCount(t, h, totalGPUs)
+		for range 4 {
+			bound := waitBoundCount(t, h, totalGPUs)
+			h.DeletePod(t, bound[0].Name)
+			h.DeletePod(t, bound[1].Name)
+			time.Sleep(150 * time.Millisecond)
+		}
+
+		seenBound := make(map[types.UID]bool)
+		for _, pod := range waitBoundCount(t, h, totalGPUs) {
+			seenBound[pod.UID] = true
+		}
+
+		for range initialLater {
+			createWorkloadPod(t, h, "", "normal", "20", "later")
+		}
+
+		arrivalCtx, stopArrivals := context.WithCancel(t.Context())
+		arrivalsDone := make(chan struct{})
+		go func() {
+			defer close(arrivalsDone)
+			tkr := time.NewTicker(40 * time.Millisecond)
+			defer tkr.Stop()
+			for {
+				select {
+				case <-arrivalCtx.Done():
+					return
+				case <-tkr.C:
+					if arrivalCtx.Err() == nil {
+						createWorkloadPod(t, h, "", "normal", "20", "later")
+					}
+				}
+			}
+		}()
+
+		earlierAssigned, laterAssigned := 0, 0
+		tally := func(bound []*corev1.Pod) {
+			for _, pod := range bound {
+				if seenBound[pod.UID] {
+					continue
+				}
+				seenBound[pod.UID] = true
+				switch pod.Labels[testWorkloadLabel] {
+				case "earlier":
+					earlierAssigned++
+				case "later":
+					laterAssigned++
+				}
+			}
+		}
+
+		const bursts = 20
+		const podsPerBurst = 2
+		ticker := time.NewTicker(80 * time.Millisecond)
+		defer ticker.Stop()
+		for i := range bursts {
+			<-ticker.C
+			pods, err := h.ListPods(t.Context())
+			require.NoError(t, err)
+			bound := filterBoundPods(pods.Items)
+			tally(bound)
+			for k := 0; k < podsPerBurst && k < len(bound); k++ {
+				h.DeletePod(t, bound[(i*podsPerBurst+k)%len(bound)].Name)
+			}
+		}
+		stopArrivals()
+		<-arrivalsDone
+
+		tally(waitBoundCount(t, h, totalGPUs))
+		t.Logf("multi-node burst assignments: earlier=%d later=%d", earlierAssigned, laterAssigned)
+		assert.Positive(t, earlierAssigned)
+		assert.Zero(t, laterAssigned, "expected no later workload pods to skip ahead of earlier pods")
+	})
+
+	t.Run("does not starve feasible lower-precedence pods when higher-precedence pods cannot fit", func(t *testing.T) {
+		h := kubetest.NewHarness(t, cluster)
+		const nodeCount = 2
+		const gpusPerNode = 4
+		const totalGPUs = nodeCount * gpusPerNode
+		const infeasibleEarlier = 20
+		const feasibleLater = 40
+		addMultiNodeGPUs(t, h, nodeCount, gpusPerNode)
+		h.CreatePriorityClasses(t, kubetest.NewPC("normal", 50, false))
+
+		// Earlier pods request 8 GPUs each and can never fit on 4-GPU nodes;
+		// later pods request 1 GPU each and should schedule without starvation.
+		var initial []*corev1.Pod
+		for range infeasibleEarlier {
+			initial = append(initial, createWorkloadPodWithGPUs(t, h, "", "normal", "10", "infeasible-earlier", "8"))
+		}
+		for range feasibleLater {
+			initial = append(initial, createWorkloadPodWithGPUs(t, h, "", "normal", "20", "feasible-later", "1"))
+		}
+		waitActivePods(t, h, initial...)
+		startSchedulerLoop(t, h)
+
+		seenBound := make(map[types.UID]bool)
+		for _, pod := range waitBoundCount(t, h, totalGPUs) {
+			seenBound[pod.UID] = true
+		}
+
+		// Drain the remaining feasible pods as slots are released.
+		wantRemaining := feasibleLater - totalGPUs
+		boundCount := 0
+		start := time.Now()
+		ticker := time.NewTicker(60 * time.Millisecond)
+		defer ticker.Stop()
+
+		for boundCount < wantRemaining {
+			<-ticker.C
+			pods, err := h.ListPods(t.Context())
+			require.NoError(t, err)
+			bound := filterBoundPods(pods.Items)
+			for _, pod := range bound {
+				if !seenBound[pod.UID] {
+					seenBound[pod.UID] = true
+					boundCount++
+				}
+			}
+			for k := 0; k < 2 && k < len(bound); k++ {
+				h.DeletePod(t, bound[k].Name)
+			}
+			if time.Since(start) > 20*time.Second {
+				t.Fatalf("timed out draining feasible lower-precedence pods (%d/%d bound)", boundCount, wantRemaining)
+			}
+		}
+
+		assert.Equal(t, wantRemaining, boundCount)
+	})
 }

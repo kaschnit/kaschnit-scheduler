@@ -4,74 +4,59 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/kaschnit/qsched/internal/podutil"
+	configv1 "github.com/kaschnit/qsched/apis/config/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	fwk "k8s.io/kube-scheduler/framework"
 	"k8s.io/kubernetes/cmd/kube-scheduler/app"
-	"k8s.io/kubernetes/pkg/scheduler/framework"
 	schedruntime "k8s.io/kubernetes/pkg/scheduler/framework/runtime"
 )
 
+// PluginName is the name of the scheduling plugin.
 const PluginName = "WorkloadOrderSort"
 
-type Plugin struct{}
-
-var _ fwk.QueueSortPlugin = (*Plugin)(nil)
+// Plugin is a kube-scheduler framework plugin for workload-order sorting.
+type Plugin struct {
+	activator *preFilterActivator
+}
 
 func Register(registry schedruntime.Registry) error {
-	return registry.Register(PluginName, New)
+	return registry.Register(PluginName, NewPlugin)
 }
 
 func WithPlugin() app.Option {
-	return app.WithPlugin(PluginName, New)
+	return app.WithPlugin(PluginName, NewPlugin)
 }
 
-func New(ctx context.Context, _ runtime.Object, handle fwk.Handle) (fwk.Plugin, error) {
+func NewPlugin(ctx context.Context, rawArgs runtime.Object, handle fwk.Handle) (fwk.Plugin, error) {
+	var args configv1.WorkloadOrderSortArgs
+	if err := schedruntime.DecodeInto(rawArgs, &args); err != nil {
+		return nil, fmt.Errorf("decode %s args: %w", PluginName, err)
+	}
+	configv1.SetDefaults_WorkloadOrderSortArgs(&args)
+
+	if *args.PreFilterActivate.MaxPodsToActivate <= 0 {
+		return nil, fmt.Errorf("%s preFilterActivate.maxPodsToActivate must be positive, got %d",
+			PluginName, *args.PreFilterActivate.MaxPodsToActivate)
+	}
+
 	informer := handle.SharedInformerFactory().Core().V1().Pods().Informer()
 	handler := newWarningHandler(ctx, handle.ProfileName(), handle.EventRecorder())
 	if _, err := informer.AddEventHandler(handler); err != nil {
 		return nil, fmt.Errorf("register workload-order warning handler: %w", err)
 	}
 
-	return &Plugin{}, nil
+	plugin := &Plugin{}
+	if *args.PreFilterActivate.Enabled {
+		activator, err := newPreFilterActivator(handle, int(*args.PreFilterActivate.MaxPodsToActivate))
+		if err != nil {
+			return nil, fmt.Errorf("initialize preFilter activator: %w", err)
+		}
+		plugin.activator = activator
+	}
+
+	return plugin, nil
 }
 
 func (plugin *Plugin) Name() string {
 	return PluginName
-}
-
-func (plugin *Plugin) Less(a, b fwk.QueuedEntityInfo) bool {
-	// Sort by priority.
-	if a.GetPriority() != b.GetPriority() {
-		return a.GetPriority() > b.GetPriority()
-	}
-
-	// Break tie by workload-order.
-	aOrder, aOrdered := workloadOrder(a)
-	bOrder, bOrdered := workloadOrder(b)
-	if aOrdered && !bOrdered {
-		return true
-	}
-	if !aOrdered && bOrdered {
-		return false
-	}
-
-	// Either both are ordered, or both are unordered (aOrdered == bOrdered).
-	// So aOrdered==true means both are ordered.
-	if aOrdered && aOrder != bOrder {
-		return aOrder < bOrder
-	}
-
-	// Break remaining ties by scheduler queue time.
-	return a.GetTimestamp().Before(b.GetTimestamp())
-}
-
-func workloadOrder(entity fwk.QueuedEntityInfo) (uint64, bool) {
-	podInfo, ok := entity.(*framework.QueuedPodInfo)
-	if !ok {
-		return 0, false
-	}
-
-	order, present, err := podutil.GetWorkloadOrder(podInfo.Pod)
-	return order, present && err == nil
 }

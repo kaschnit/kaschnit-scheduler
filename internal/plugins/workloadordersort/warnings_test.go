@@ -180,7 +180,7 @@ func TestNewRegistersWarningHandler(t *testing.T) {
 	factory := informers.NewSharedInformerFactory(client, 0)
 	handle := &warningTestHandle{factory: factory, recorder: recorder}
 
-	_, err := New(t.Context(), nil, handle)
+	_, err := NewPlugin(t.Context(), nil, handle)
 	require.NoError(t, err)
 	factory.Start(t.Context().Done())
 	t.Cleanup(factory.Shutdown)
@@ -207,6 +207,6 @@ func TestNewReturnsHandlerRegistrationError(t *testing.T) {
 	<-done
 
 	handle := &warningTestHandle{factory: factory, recorder: events.NewFakeRecorder(1)}
-	_, err := New(t.Context(), nil, handle)
+	_, err := NewPlugin(t.Context(), nil, handle)
 	require.ErrorContains(t, err, "register workload-order warning handler")
 }
