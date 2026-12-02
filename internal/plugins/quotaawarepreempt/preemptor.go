@@ -233,7 +233,7 @@ func (p *preemptor) SelectVictimsOnNode(
 		// not eligible for preemption (i.e. has no eligible victims).
 		preemptorQ := queueSnapshot.QueueMgr.Get(pod)
 		logger.Info("Preemptor does not fit quota after removing potential victims from node",
-			"requested", alloc.FromPodReq(pod),
+			"requested", alloc.PodRequest(pod),
 			"used", preemptorQ.Quota().Used(),
 			"max", preemptorQ.Quota().Max())
 		return nil, 0, fwk.NewStatus(fwk.Unschedulable,

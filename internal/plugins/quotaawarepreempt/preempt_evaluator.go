@@ -43,7 +43,7 @@ func NewPreemptEvaluator(queueMgr *queue.Manager, preemptor *corev1.Pod) Preempt
 			pod:          preemptor,
 			queue:        q,
 			podPrio:      podPrio,
-			requestedRes: alloc.FromPodReq(preemptor),
+			requestedRes: alloc.PodRequest(preemptor),
 		}
 	}
 
@@ -87,7 +87,7 @@ func (qp queuePreemptEvaluator) FindPotentialPreemptVictims(pods []fwk.PodInfo) 
 				potentialVictims = append(potentialVictims, victimInfo)
 			} else {
 				// Different queue, ensure above guarantee before preempting.
-				victimRes := alloc.FromPodReq(victimInfo.GetPod())
+				victimRes := alloc.PodRequest(victimInfo.GetPod())
 				if victimQ.Quota().IsOverGuaranteeFor(victimRes) {
 					_ = queueMgrSnapshot.DeletePodIfPresent(victimInfo.GetPod())
 					potentialVictims = append(potentialVictims, victimInfo)
@@ -153,7 +153,7 @@ func (qp queuePreemptEvaluator) CanPreemptPod(victim *corev1.Pod) bool {
 	// Is victim queue a different queue than preemptor using above its guaranteed quota?
 	// Does not apply if it's the same queue; can preempt within the same queue when below guarantee.
 	if qp.queue.Name() != victimQ.Name() {
-		victimRes := alloc.FromPodReq(victim)
+		victimRes := alloc.PodRequest(victim)
 		if !victimQ.Quota().IsOverGuaranteeFor(victimRes) {
 			return false
 		}

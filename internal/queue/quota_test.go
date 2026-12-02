@@ -206,16 +206,16 @@ func TestQuota(t *testing.T) {
 				corev1.ResourceMemory: resource.MustParse("4Gi"),
 			})
 			q.AddPodIfNotPresent(pod1)
-			assert.False(t, q.IsOverGuaranteeFor(alloc.FromPodReq(pod1)))
+			assert.False(t, q.IsOverGuaranteeFor(alloc.PodRequest(pod1)))
 
 			// Used == guaranteed means not over guarantee.
-			// Unguaranteed pods/memory in FromPodReq are ignored.
+			// Unguaranteed pods/memory in PodRequest are ignored.
 			pod2 := newPodWithReq(corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("2"),
 				corev1.ResourceMemory: resource.MustParse("4Gi"),
 			})
 			q.AddPodIfNotPresent(pod2)
-			assert.False(t, q.IsOverGuaranteeFor(alloc.FromPodReq(pod2)))
+			assert.False(t, q.IsOverGuaranteeFor(alloc.PodRequest(pod2)))
 
 			// Used > guaranteed -> true.
 			pod3 := newPodWithReq(corev1.ResourceList{
@@ -223,7 +223,7 @@ func TestQuota(t *testing.T) {
 				corev1.ResourceMemory: resource.MustParse("1Gi"),
 			})
 			q.AddPodIfNotPresent(pod3)
-			assert.True(t, q.IsOverGuaranteeFor(alloc.FromPodReq(pod3)))
+			assert.True(t, q.IsOverGuaranteeFor(alloc.PodRequest(pod3)))
 
 			// Requesting only unguaranteed memory or zero CPU -> false even while CPU is over guarantee.
 			assert.False(t, q.IsOverGuaranteeFor(alloc.FromResourceList(corev1.ResourceList{

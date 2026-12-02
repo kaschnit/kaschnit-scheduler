@@ -35,8 +35,8 @@ func FromResourceList(rl corev1.ResourceList) Resources {
 	return r
 }
 
-// FromPodReq converts pod's requests to a [Resources].
-func FromPodReq(pod *corev1.Pod) Resources {
+// PodRequest converts pod's requests to a [Resources].
+func PodRequest(pod *corev1.Pod) Resources {
 	if pod == nil {
 		return make(Resources)
 	}

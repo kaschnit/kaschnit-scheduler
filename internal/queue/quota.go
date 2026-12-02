@@ -50,7 +50,7 @@ func (q *Quota) AddPodIfNotPresent(pods ...*corev1.Pod) {
 
 		if _, exists := q.podsByID.Get(pod.UID); !exists {
 			q.podsByID = q.podsByID.Set(pod.UID, pod)
-			q.used.Add(alloc.FromPodReq(pod))
+			q.used.Add(alloc.PodRequest(pod))
 		}
 	}
 }
@@ -71,7 +71,7 @@ func (q *Quota) DeletePodIfPresent(pods ...*corev1.Pod) {
 
 		if _, exists := q.podsByID.Get(pod.UID); exists {
 			q.podsByID = q.podsByID.Delete(pod.UID)
-			q.used.Sub(alloc.FromPodReq(pod))
+			q.used.Sub(alloc.PodRequest(pod))
 		}
 	}
 }

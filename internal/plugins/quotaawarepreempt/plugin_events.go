@@ -17,6 +17,8 @@ import (
 	fwk "k8s.io/kube-scheduler/framework"
 )
 
+var _ fwk.EnqueueExtensions = (*Plugin)(nil)
+
 // EventsToRegister implements [framework.EnqueueExtensions].
 func (plugin *Plugin) EventsToRegister(_ context.Context) ([]fwk.ClusterEventWithHint, error) {
 	return []fwk.ClusterEventWithHint{
@@ -94,7 +96,7 @@ func (plugin *Plugin) isSchedulableAfterTargetPodUpdate(
 	}
 
 	// Requeue if resource requests changed (e.g. UpdatePodScaleDown).
-	if !alloc.FromPodReq(oldPod).Equal(alloc.FromPodReq(newPod)) {
+	if !alloc.PodRequest(oldPod).Equal(alloc.PodRequest(newPod)) {
 		return fwk.Queue, nil
 	}
 

@@ -9,10 +9,10 @@ import (
 	fwk "k8s.io/kube-scheduler/framework"
 )
 
+var _ fwk.SignPlugin = (*Plugin)(nil)
+
 // WorkloadOrderSignerName is the [fwk.SignFragment] key for the pod's normalized workload order.
 const WorkloadOrderSignerName = "v1.Pod.Labels[" + scheduling.LabelKeyWorkloadOrder + "]"
-
-var _ fwk.SignPlugin = (*Plugin)(nil)
 
 // SignPod implements [fwk.SignPlugin] so enabling PreFilter preserves kube-scheduler's
 // opportunistic batching for pods with the same normalized workload order.
